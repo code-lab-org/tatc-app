@@ -20,11 +20,13 @@ from typing import Literal, Optional
 from urllib.parse import urlparse
 
 from authlib.integrations.starlette_client import OAuth, OAuthError
-from authlib.jose import JsonWebKey, JsonWebToken
-from authlib.jose.errors import JoseError
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse, RedirectResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from joserfc import jwt
+from joserfc.errors import JoseError
+from joserfc.jwk import KeySet
+from joserfc.jwt import JWTClaimsRegistry
 from pydantic import BaseModel, Field
 
 logger = logging.getLogger(__name__)
@@ -98,7 +100,14 @@ class Authenticator:
         self.client_id = client_id
         self.public_url = public_url.rstrip("/") if public_url else None
         self.session_lifetime = session_lifetime
-        self.jwt = JsonWebToken(ID_TOKEN_ALGORITHMS)
+        # claims an ID token must have (allowing 60 seconds of clock skew)
+        self.id_token_claims = JWTClaimsRegistry(
+            leeway=60,
+            iss={"essential": True, "value": self.issuer},
+            aud={"essential": True, "value": self.client_id},
+            exp={"essential": True},
+            sub={"essential": True},
+        )
         self.oauth = OAuth()
         if mode == "oidc":
             if not self.issuer or not client_secret:
@@ -177,22 +186,16 @@ class Authenticator:
         Returns:
             User: The user identified by the token.
         """
-        options = {
-            "iss": {"essential": True, "value": self.issuer},
-            "aud": {"essential": True, "value": self.client_id},
-            "exp": {"essential": True},
-            "sub": {"essential": True},
-        }
         claims = None
         error = None
         for refresh in (False, True):
             # retry once with fresh keys, in case the provider rotated its keys
             try:
-                keys = JsonWebKey.import_key_set(
+                keys = KeySet.import_key_set(
                     await self.client.fetch_jwk_set(force=refresh)
                 )
-                claims = self.jwt.decode(token, keys, claims_options=options)
-                claims.validate(leeway=60)
+                claims = jwt.decode(token, keys, algorithms=ID_TOKEN_ALGORITHMS).claims
+                self.id_token_claims.validate(claims)
                 break
             except (JoseError, ValueError) as exc:
                 claims, error = None, exc

@@ -21,7 +21,7 @@ classifiers = [
 ]
 dependencies = [
     "aiohttp",
-    # authlib.jose (used to validate ID tokens) is removed in authlib 2
+    # sign in (its Starlette client) is not tested with authlib 2
     "authlib >= 1.3, < 2",
     "celery[redis] >= 5.7",
     "fastapi >= 0.110.0",
@@ -32,6 +32,8 @@ dependencies = [
     "httpx",
     # used, but not required, by Starlette's SessionMiddleware
     "itsdangerous",
+    # also installed by authlib, but imported directly (to validate ID tokens)
+    "joserfc >= 1.0",
     "msgpack-asgi >= 2",
     # also installed by tatc, but imported directly
     "numpy",
