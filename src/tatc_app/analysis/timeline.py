@@ -88,19 +88,20 @@ def build_timeline(
             start=[],
             end=[],
         )
-    target = pd.Categorical(events[target_column], categories=targets).codes
+    # indices of the targets and members of events (-1 if unknown)
+    target = pd.Index(targets).get_indexer(events[target_column])
     # aggregated observations name all overlapping satellites ("a, b"):
     # attribute them to the first
-    member = pd.Categorical(
-        events[member_column].astype(str).str.split(", ").str[0],
-        categories=members,
-    ).codes
+    member = pd.Index(members).get_indexer(
+        events[member_column].astype(str).str.split(", ").str[0]
+    )
     frame = pd.DataFrame(
         {
             "target": target,
             "member": member,
-            "start": pd.to_datetime(events[start_column], utc=True).values,
-            "end": pd.to_datetime(events[end_column], utc=True).values,
+            # by position (as the indices), in UTC
+            "start": pd.to_datetime(events[start_column], utc=True).array,
+            "end": pd.to_datetime(events[end_column], utc=True).array,
         }
     )
     frame = frame[(frame.target >= 0) & (frame.member >= 0)].sort_values("start")

@@ -1,6 +1,8 @@
 from datetime import datetime, timedelta, timezone
 from unittest import mock
 
+import numpy as np
+import shapely
 from tatc.analysis import collect_orbit_track
 from tatc.schemas import (
     GeneralPerturbationsOrbit,
@@ -43,10 +45,12 @@ class AnalyzeTrackTestCase(TatcTestCase):
         ).sort_values("time", ignore_index=True)
         expected = collect_orbit_track(self.satellite, self.times)
         self.assertEqual(len(gdf), len(expected))
-        self.assertTrue(
-            (
-                gdf.geometry.distance(expected.geometry.reset_index(drop=True)) < 1e-6
-            ).all()
+        # same positions (longitude and latitude, in degrees)
+        np.testing.assert_allclose(
+            shapely.get_coordinates(gdf.geometry),
+            shapely.get_coordinates(expected.geometry),
+            rtol=0,
+            atol=1e-6,
         )
 
     def test_analyze_orbit_track_time_generator(self):

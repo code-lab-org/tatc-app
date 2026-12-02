@@ -3,9 +3,10 @@ import time
 import unittest
 from urllib.parse import parse_qs, urlparse
 
-from authlib.jose import JsonWebKey, jwt
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
+from joserfc import jwt
+from joserfc.jwk import RSAKey
 from starlette.middleware.sessions import SessionMiddleware
 
 from tatc_app.auth import User
@@ -13,10 +14,8 @@ from tatc_app.main import app
 
 from .base import OIDC_METADATA, TatcTestCase, create_oidc_authenticator
 
-KEY = JsonWebKey.generate_key("RSA", 2048, is_private=True, options={"kid": "test"})
-OTHER_KEY = JsonWebKey.generate_key(
-    "RSA", 2048, is_private=True, options={"kid": "other"}
-)
+KEY = RSAKey.generate_key(2048, parameters={"kid": "test"})
+OTHER_KEY = RSAKey.generate_key(2048, parameters={"kid": "other"})
 
 
 def create_token(key=KEY, **claims) -> str:
@@ -34,7 +33,7 @@ def create_token(key=KEY, **claims) -> str:
         "exp": now + 3600,
     }
     payload.update(claims)
-    return jwt.encode({"alg": "RS256", "kid": key.kid}, payload, key).decode()
+    return jwt.encode({"alg": "RS256", "kid": key.kid}, payload, key)
 
 
 class OidcAuthenticationTestCase(unittest.TestCase):
@@ -46,7 +45,7 @@ class OidcAuthenticationTestCase(unittest.TestCase):
     def setUp(self):
         self.authenticator = create_oidc_authenticator(
             public_url="https://tatc.example.com",
-            metadata={"jwks": {"keys": [KEY.as_dict(is_private=False)]}},
+            metadata={"jwks": {"keys": [KEY.as_dict(private=False)]}},
         )
         app = FastAPI()
         app.add_middleware(SessionMiddleware, secret_key="test")

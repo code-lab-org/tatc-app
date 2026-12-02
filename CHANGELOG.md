@@ -9,6 +9,24 @@ by `__version__` in `src/tatc_app/__init__.py`.
 
 ## [Unreleased]
 
+### Added
+
+- The documentation is built on pull requests and published to GitHub Pages
+  on each push to `main`.
+
+### Changed
+
+- ID tokens are validated with `joserfc` (now a direct dependency), as
+  `authlib.jose` is deprecated.
+
+### Fixed
+
+- The schema reference documents the changes to a saved run (`RunUpdate`),
+  and the README's link to the changelog works in the documentation.
+- Timelines of analysis results no longer use pandas behavior deprecated in
+  pandas 3.1 (categoricals of unknown values, and `Series.values` of
+  timezone-aware times).
+
 ## [2.2.1] - 2026-11-27
 
 ### Fixed

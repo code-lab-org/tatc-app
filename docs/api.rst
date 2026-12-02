@@ -225,7 +225,7 @@ full results.
 
 .. autopydantic_model:: tatc_app.library.schemas.RunInput
 
-.. autopydantic_model:: tatc_app.library.schemas.RunRename
+.. autopydantic_model:: tatc_app.library.schemas.RunUpdate
 
 .. autopydantic_model:: tatc_app.library.schemas.RunInfo
 

@@ -345,7 +345,11 @@ pip install -e ".[docs]"
 cd docs
 make html
 ```
-The pages are written to `docs/_build/html`.
+The pages are written to `docs/_build/html`. Each push to `main` builds the
+documentation and publishes it to GitHub Pages at
+<https://code-lab-org.github.io/tatc-app/> (see
+`.github/workflows/docs.yml`), and pull requests build it to check it: the
+build fails on any warning, such as a reference to a renamed schema.
 
 ### Testing
 
@@ -406,9 +410,10 @@ isort .
 
 ### Changelog
 
-Notable changes are recorded in [CHANGELOG.md](CHANGELOG.md). Add an entry
-under **Unreleased** with each change. To release a version, rename that
-section to the new version and date, set `__version__` in
+Notable changes are recorded in
+[CHANGELOG.md](https://github.com/code-lab-org/tatc-app/blob/main/CHANGELOG.md).
+Add an entry under **Unreleased** with each change. To release a version,
+rename that section to the new version and date, set `__version__` in
 `src/tatc_app/__init__.py` to match, and start a new **Unreleased** section.
 
 ## Deployment
