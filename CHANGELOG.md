@@ -9,6 +9,16 @@ by `__version__` in `src/tatc_app/__init__.py`.
 
 ## [Unreleased]
 
+### Added
+
+- The documentation is built on pull requests and published to GitHub Pages
+  on each push to `main`.
+
+### Fixed
+
+- The schema reference documents the changes to a saved run (`RunUpdate`),
+  and the README's link to the changelog works in the documentation.
+
 ## [2.2.1] - 2026-11-27
 
 ### Fixed
