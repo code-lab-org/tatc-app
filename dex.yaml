@@ -45,8 +45,11 @@ staticPasswords:
     username: admin
     userID: tatc-admin
 
-# Users of GitHub. Requires a GitHub OAuth app with the authorization callback
-# URL https://<TATC_DOMAIN>/dex/callback. Remove this connector if not used.
+# Users of GitHub, enabled when `GITHUB_CLIENT_ID` is set. Requires a GitHub
+# OAuth app with the authorization callback URL
+# https://<TATC_DOMAIN>/dex/callback. If `GITHUB_ORGS` is set (a comma-separated
+# list of GitHub organizations), only members of those organizations can sign in.
+{{- if getenv "GITHUB_CLIENT_ID" }}
 connectors:
   - type: github
     id: github
@@ -55,6 +58,12 @@ connectors:
       clientID: $GITHUB_CLIENT_ID
       clientSecret: $GITHUB_CLIENT_SECRET
       redirectURI: https://{{ getenv "TATC_DOMAIN" }}/dex/callback
-      # Optionally, restrict sign in to members of GitHub organizations:
-      # orgs:
-      #   - name: code-lab-org
+      {{- if getenv "GITHUB_ORGS" }}
+      orgs:
+        {{- range (getenv "GITHUB_ORGS" | strings.Split ",") }}
+        {{- if strings.TrimSpace . }}
+        - name: {{ strings.TrimSpace . }}
+        {{- end }}
+        {{- end }}
+      {{- end }}
+{{- end }}

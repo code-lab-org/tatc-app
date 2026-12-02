@@ -467,8 +467,11 @@ the GUI/API, broker, and backend. It requires:
    authenticate the server as a Dex client — set this to a long, random value
  * `TATC_ADMIN_EMAIL` / `TATC_ADMIN_PASSWORD_HASH`: email and bcrypt password
    hash of a user who signs in with Dex (see [Authentication](#authentication))
- * `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET`: credentials of a GitHub OAuth
-   app for users to sign in with GitHub (see [Authentication](#authentication))
+ * `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` (optional): credentials of a
+   GitHub OAuth app for users to sign in with GitHub (see
+   [Authentication](#authentication))
+ * `GITHUB_ORGS` (optional): comma-separated GitHub organizations whose members
+   may sign in with GitHub, e.g. `code-lab-org` (default: any GitHub user)
  * `TATC_CESIUM_TOKEN`: Cesium access token (see
    [Cesium Access Token and Assets](#cesium-access-token-and-assets) above)
 
@@ -504,9 +507,13 @@ through Dex with either:
  * **GitHub**, using a GitHub OAuth app (GitHub settings, Developer settings,
    OAuth Apps) with the authorization callback URL
    `https://<TATC_DOMAIN>/dex/callback`; set its credentials as
-   `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`. To allow only members of
-   GitHub organizations, uncomment `orgs` in `dex.yaml`; to disable GitHub
-   sign in, remove its connector from `dex.yaml`.
+   `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` (GitHub sign in is disabled
+   when `GITHUB_CLIENT_ID` is not set). To allow only members of GitHub
+   organizations, set `GITHUB_ORGS` to a comma-separated list of them, e.g.
+   `GITHUB_ORGS=code-lab-org`. Register the OAuth app under that organization
+   (its settings, OAuth Apps): if the organization restricts third-party
+   application access, an app it does not own must be approved by an
+   organization owner before Dex can see its members.
 
 Any user who signs in through Dex can use the application. See the
 [Dex connectors](https://dexidp.io/docs/connectors/) to sign in with other

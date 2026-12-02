@@ -75,6 +75,7 @@ services:
       TATC_ADMIN_PASSWORD_HASH: ${TATC_ADMIN_PASSWORD_HASH}
       GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
       GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+      GITHUB_ORGS: ${GITHUB_ORGS:-}
     volumes:
       - ./dex.yaml:/etc/dex/config.yaml:ro
       - dex-data:/var/dex
