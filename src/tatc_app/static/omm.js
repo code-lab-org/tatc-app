@@ -20,8 +20,8 @@ const OMM_MAX_CATALOG_NUMBER = 339999;
 const OMM_SECONDS_PER_DAY = 86400;
 
 // OMM keywords of TAT-C GP element fields, in the order of `export_omm`, with
-// for each number its scale (TAT-C value per OMM value) or for each text its
-// conversion.
+// for each number its scale (TAT-C value per OMM value) or for each integer
+// `integer: true` (unscaled).
 const OMM_REQUIRED = ["EPOCH", "MEAN_MOTION", "ECCENTRICITY", "INCLINATION", "RA_OF_ASC_NODE", "ARG_OF_PERICENTER", "MEAN_ANOMALY"];
 const OMM_NUMBERS = [
   { omm: "MEAN_MOTION", key: "mean_motion", scale: 360 / OMM_SECONDS_PER_DAY },

@@ -290,7 +290,7 @@ function updateDisplayModes(type, result) {
   }
 }
 
-// Applies the display mode of coverage or latency results.
+// Applies the display mode of coverage, coincidence, or latency results.
 function applyDisplayMode() {
   if (!analysisResult || !targetLayer) {
     return;

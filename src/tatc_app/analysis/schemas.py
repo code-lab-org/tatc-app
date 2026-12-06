@@ -24,7 +24,8 @@ from ..satellites import SpaceSystemInput, check_unique_names, generate_members
 from ..utils.schemas import CamelModel
 from .tracks import OrbitTracks
 
-# default and maximum durations of the display window of animated results
+# default duration and step, and maximum number of steps, of the display
+# window of animated results
 DEFAULT_DISPLAY_DURATION = timedelta(days=1)
 DEFAULT_DISPLAY_STEP = timedelta(seconds=60)
 MAX_DISPLAY_STEPS = 20000
@@ -97,7 +98,8 @@ class AnalysisRequest(CamelModel):
     display: Optional[TimeGenerator] = Field(
         None,
         description="Times at which to sample orbit tracks to animate results "
-        "(default: 60 second steps over the first day of the analysis period).",
+        "(default: 60 second steps over the first day of the analysis period, "
+        "or for swath analyses every `step` over the analysis period).",
     )
     # (index of the satellite or constellation, member) of each member
     _system_members: Optional[List[Tuple[int, Satellite]]] = PrivateAttr(None)

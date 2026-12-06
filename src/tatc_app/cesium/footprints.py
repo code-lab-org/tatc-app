@@ -21,8 +21,8 @@ from .primitives import interval, iso, polygon_positions, ring_degrees, solid
 # Cesium takes too long to rebuild larger time-varying polygons every frame
 # (about 2 seconds for the full disk of a geostationary imager), and of
 # footprints drawn with geodesics (see `polygons.display_polygons`), and the
-# tolerance (degrees) within which their shape is unchanged over time (see
-# `_footprint_polygon_packets`), as a fraction of their size
+# tolerance within which their shape is unchanged over time (see
+# `_footprint_runs`), as a fraction of their size
 STATIC_FOOTPRINT_AREA = 1000
 FOOTPRINT_MOTION_TOLERANCE = 0.01
 

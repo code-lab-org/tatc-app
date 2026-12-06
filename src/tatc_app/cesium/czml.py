@@ -107,8 +107,9 @@ def satellite_packets(
     """
     Builds packets for satellites moving along their orbit tracks, with an
     optional trailing path and optional footprints (for each instrument, the
-    circle spanned by the swath width of its field of regard, in a distinct
-    translucent color so overlapping footprints remain visible).
+    polygons computed by TAT-C, if any, or else the circle spanned by the
+    swath width of its field of regard, in a distinct translucent color so
+    overlapping footprints remain visible; see `footprints`).
 
     Args:
         tracks (OrbitTracks): The orbit tracks.

@@ -21,7 +21,7 @@ from ..satellites import validate_instrument_index
 from ..utils.schemas import CamelModel
 from .summary import RegionSummary
 
-# the region of the known shape `global`
+# the region of a mask that resolves to none: the globe
 GLOBE = box(-180, -90, 180, 90)
 
 
