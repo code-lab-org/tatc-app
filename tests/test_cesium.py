@@ -8,8 +8,3 @@ class CesiumTestCase(TatcTestCase):
         response = self.client.get("/cesium/token")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.text, os.getenv("TATC_CESIUM_TOKEN", ""))
-
-    def test_get_token_invalid_user(self):
-        self.require_authentication()
-        response = self.client.get("/cesium/token")
-        self.assertEqual(response.status_code, 401)

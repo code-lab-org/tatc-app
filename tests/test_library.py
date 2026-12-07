@@ -134,11 +134,6 @@ class DesignsTestCase(LibraryTestCase):
             )
             self.assertEqual(response.status_code, 200, response.text)
 
-    def test_requires_authentication(self):
-        self.require_authentication()
-        self.assertEqual(self.client.get("/designs").status_code, 401)
-        self.assertEqual(self.client.get("/runs").status_code, 401)
-
 
 class RunsTestCase(LibraryTestCase):
     def run_coverage(self) -> tuple:

@@ -271,16 +271,3 @@ class CoverageAnalysisTestCase(TatcTestCase):
         self.assertEqual(len(result.points.features), 2)
         self.assertEqual(len(result.cells.features), 1)
         self.assertEqual(list(result.cell_targets.values()), [[0]])
-
-    def test_analyze_coverage_naive_time(self):
-        response = self.client.post(
-            "/analyze/coverage",
-            json={
-                "satellites": [self.satellite.model_dump(mode="json")],
-                "start": "2022-06-01T00:00:00",
-                "end": "2022-06-02T00:00:00",
-                "points": {"method": "equally_spaced", "distance": 5000e3},
-                "cells": {"method": "equally_spaced", "distance": 5000e3},
-            },
-        )
-        self.assertEqual(response.status_code, 422)

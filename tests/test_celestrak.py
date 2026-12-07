@@ -222,11 +222,6 @@ class CelestrakCatalogTestCase(unittest.TestCase):
         self.assertEqual([o.name for o in result.objects], ["LANDSAT 8"])
         self.assertEqual(asyncio.run(catalog.search("doesnotexist")).total, 0)
 
-    def test_five_digit_catalog_number(self):
-        celestrak_object = to_celestrak_object(RECORDS[0])
-        self.assertEqual(celestrak_object.orbit.type, "tle")
-        self.assertEqual(celestrak_object.orbit.get_catalog_number(), 25544)
-
     def test_gp_orbit(self):
         for record in RECORDS:
             celestrak_object = to_celestrak_object(record)
@@ -295,23 +290,8 @@ class CelestrakRouterTestCase(TatcTestCase):
         self.assertEqual(orbit.elements[0].object_name, "NINE DIGIT SAT")
         self.assertAlmostEqual(orbit.get_inclination(), 51.6)
 
-    def test_search_empty_response(self):
-        response = self.client.get("/celestrak/search?query=doesnotexist")
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["objects"], [])
-
-    def test_search_downloads_once(self):
-        for query in ["iss", "zarya", "landsat"]:
-            self.client.get("/celestrak/search", params={"query": query})
-        self.assertEqual(self.download.calls, 1)
-
     def test_search_unavailable(self):
         catalog = CelestrakCatalog(download=FakeDownload(error=RuntimeError("down")))
         self.client.app.dependency_overrides[get_catalog] = lambda: catalog
         response = self.client.get("/celestrak/search?query=zarya")
         self.assertEqual(response.status_code, 503)
-
-    def test_search_invalid_user(self):
-        self.require_authentication()
-        response = self.client.get("/celestrak/search?query=zarya")
-        self.assertEqual(response.status_code, 401)

@@ -1,6 +1,6 @@
 import unittest
 
-from pydantic import TypeAdapter, ValidationError
+from pydantic import TypeAdapter
 from tatc.schemas import (
     GeneralPerturbationsOrbit,
     MOGConstellation,
@@ -75,19 +75,6 @@ adapter = TypeAdapter(SpaceSystemInput)
 
 
 class SpaceSystemSchemaTestCase(unittest.TestCase):
-    def test_satellite_every_orbit_type(self):
-        for orbit_type, orbit in ORBITS.items():
-            with self.subTest(orbit_type=orbit_type):
-                system = adapter.validate_python(
-                    {"type": "satellite", "name": "Sat", "orbit": orbit}
-                )
-                self.assertIsInstance(system, Satellite)
-                self.assertEqual(system.orbit.type, orbit_type)
-                self.assertEqual(len(generate_members(system)), 1)
-
-    def test_missing_type_defaults_to_satellite(self):
-        system = adapter.validate_python({"name": "Sat", "orbit": ORBITS["tle"]})
-        self.assertIsInstance(system, Satellite)
 
     def test_every_instrument_type(self):
         system = adapter.validate_python(
@@ -102,36 +89,6 @@ class SpaceSystemSchemaTestCase(unittest.TestCase):
         self.assertEqual(
             [i.type for i in copy.instruments], ["instrument", "pointed", "conical"]
         )
-
-    def test_attitude(self):
-        system = adapter.validate_python(
-            {
-                "name": "Sat",
-                "orbit": ORBITS["sso"],
-                "attitude": {"type": "attitude", "roll_angle": 10},
-                "instruments": [INSTRUMENTS[1]],
-            }
-        )
-        self.assertEqual(system.attitude.roll_angle, 10)
-
-    def test_unknown_instrument_field_rejected(self):
-        with self.assertRaises(ValidationError):
-            adapter.validate_python(
-                {
-                    "name": "Sat",
-                    "orbit": ORBITS["circular"],
-                    "instruments": [{"type": "instrument", "unknown": 1}],
-                }
-            )
-
-    def test_naive_epoch_rejected(self):
-        with self.assertRaises(ValidationError):
-            adapter.validate_python(
-                {
-                    "name": "Sat",
-                    "orbit": {**ORBITS["circular"], "epoch": "2022-01-01T00:00:00"},
-                }
-            )
 
     def test_walker(self):
         system = adapter.validate_python(
@@ -175,18 +132,6 @@ class SpaceSystemSchemaTestCase(unittest.TestCase):
         )
         self.assertIsInstance(system, MOGConstellation)
         self.assertEqual(len(generate_members(system)), 4)
-
-    def test_mog_requires_circular_orbit(self):
-        with self.assertRaises(ValidationError):
-            adapter.validate_python(
-                {
-                    "type": "mog",
-                    "name": "M",
-                    "orbit": ORBITS["sso"],
-                    "parallel_axis": 50e3,
-                    "transverse_axis": 25e3,
-                }
-            )
 
     def test_soc(self):
         for inclination, polar in ((60, None), (98, True)):

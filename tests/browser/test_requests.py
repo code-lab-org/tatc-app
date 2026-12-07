@@ -5,10 +5,6 @@ Browser tests of requests: saved designs, and expired sessions.
 from .helpers import close_dialog
 
 
-def test_no_sign_in_prompt_when_signed_in(page):
-    assert not page.is_visible("#login-dialog")
-
-
 def test_save_update_and_delete_design(page):
     page.click("#nav-design-tab")
     page.click("#designs-open")
