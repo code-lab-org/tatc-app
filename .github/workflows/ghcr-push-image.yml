@@ -1,9 +1,16 @@
 name: Build and push GHCR images
 
+# Every push to main builds and pushes images tagged with its commit SHA, for
+# testing or pinning. Publishing a release (with a vX.Y.Z tag) also tags its
+# images with the version and, unless it is a pre-release, `latest`, and then
+# deploys it (see deploy.yml): only releases are deployed.
 on:
   push:
     branches:
       - main
+  release:
+    types:
+      - published
   workflow_dispatch:
 
 env:
@@ -25,6 +32,31 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      # the SHA tag always; for a release, also its version (the tag without
+      # its leading `v`) and, unless it is a pre-release, `latest`, which is
+      # what the compose files pull by default
+      - name: Choose the image tags
+        id: tags
+        env:
+          IS_RELEASE: ${{ github.event_name == 'release' }}
+          IS_PRERELEASE: ${{ github.event.release.prerelease == true }}
+        run: |
+          tags="${{ github.sha }}"
+          if [ "$IS_RELEASE" = true ]; then
+            tags="$tags ${GITHUB_REF_NAME#v}"
+            if [ "$IS_PRERELEASE" != true ]; then
+              tags="$tags latest"
+            fi
+          fi
+          {
+            echo "server<<EOF"
+            for tag in $tags; do echo "$SERVER_IMAGE:$tag"; done
+            echo "EOF"
+            echo "worker<<EOF"
+            for tag in $tags; do echo "$WORKER_IMAGE:$tag"; done
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
@@ -41,9 +73,7 @@ jobs:
           context: .
           target: tatc_server
           push: true
-          tags: |
-            ${{ env.SERVER_IMAGE }}:${{ github.sha }}
-            ${{ env.SERVER_IMAGE }}:latest
+          tags: ${{ steps.tags.outputs.server }}
           cache-from: type=gha,scope=tatc-server
           cache-to: type=gha,mode=max,scope=tatc-server
 
@@ -53,8 +83,14 @@ jobs:
           context: .
           target: tatc_worker
           push: true
-          tags: |
-            ${{ env.WORKER_IMAGE }}:${{ github.sha }}
-            ${{ env.WORKER_IMAGE }}:latest
+          tags: ${{ steps.tags.outputs.worker }}
           cache-from: type=gha,scope=tatc-worker
           cache-to: type=gha,mode=max,scope=tatc-worker
+
+  # a release is deployed only once its images are pushed, so the server never
+  # pulls images older than the release it checks out
+  deploy:
+    needs: build-and-push
+    if: github.event_name == 'release' && !github.event.release.prerelease
+    uses: ./.github/workflows/deploy.yml
+    secrets: inherit

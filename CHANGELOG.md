@@ -18,6 +18,10 @@ by `__version__` in `src/tatc_app/__init__.py`.
 
 - ID tokens are validated with `joserfc` (now a direct dependency), as
   `authlib.jose` is deprecated.
+- Only published releases are deployed, not each push to `main`: the server
+  checks out the latest release, and the `latest` images are those of the
+  latest release (each push to `main` still pushes images tagged with its
+  commit SHA, and each release, images tagged with its version).
 
 ### Fixed
 

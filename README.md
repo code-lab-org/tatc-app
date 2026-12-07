@@ -397,7 +397,8 @@ CI), where one process is as fast.
 The [Tests](https://github.com/code-lab-org/tatc-app/blob/main/.github/workflows/test.yml)
 workflow checks the code style and runs the tests (with their coverage in the
 job summary) on every pull request, and before the images are built and
-pushed on every push to `main`, so code that fails its tests is not deployed.
+pushed on every push to `main` and every release, so code that fails its tests
+is not deployed.
 
 ### Code Style
 
@@ -415,6 +416,8 @@ Notable changes are recorded in
 Add an entry under **Unreleased** with each change. To release a version,
 rename that section to the new version and date, set `__version__` in
 `src/tatc_app/__init__.py` to match, and start a new **Unreleased** section.
+Once that is merged, tag the merge commit `vX.Y.Z` and publish a GitHub
+release for the tag, which deploys it (see [Auto-deploy](#auto-deploy)).
 
 ## Deployment
 
@@ -483,10 +486,12 @@ hours); edit it there to change the time until users must sign in again.
 building them locally. The
 [Build and push GHCR images](https://github.com/code-lab-org/tatc-app/blob/main/.github/workflows/ghcr-push-image.yml)
 workflow builds and pushes them on every push to `main` (or when run
-manually). Leave
-`TATC_SERVER_IMAGE_TAG` / `TATC_WORKER_IMAGE_TAG` unset (or `latest`) so
-[Auto-deploy](#auto-deploy) picks up new images automatically, or pin them in
-`.env` to a specific commit SHA for a reproducible, rollback-able deploy that
+manually), tagged with the commit SHA, and on every published release, also
+tagged with its version (for example, `2.3.0` for the release `v2.3.0`) and,
+unless it is a pre-release, `latest`. Leave
+`TATC_SERVER_IMAGE_TAG` / `TATC_WORKER_IMAGE_TAG` unset (or `latest`) to run
+the latest release, as [Auto-deploy](#auto-deploy) expects, or pin them in
+`.env` to a version or commit SHA for a reproducible, rollback-able deploy that
 auto-deploy will then keep redeploying rather than moving off of.
 
 ### Authentication
@@ -581,19 +586,20 @@ mv redis.acl.local redis.acl
 
 ### Auto-deploy
 
-`.github/workflows/deploy.yml` redeploys the server host over SSH after
-`ghcr-push-image.yml` finishes pushing the images of a push to `main`. Every
-push to `main` builds the images, once its tests pass, so compose and config
-changes deploy then too; a push that fails its tests deploys nothing, rather
-than its compose and config with the previous images. Run the workflow by
-hand (`workflow_dispatch`) to redeploy without a push.
+`.github/workflows/deploy.yml` redeploys the server host over SSH when a
+release is published: only releases are deployed, not pushes to `main`. To
+deploy, tag the release commit `vX.Y.Z` (see [Changelog](#changelog)) and
+publish a GitHub release for the tag. `ghcr-push-image.yml` then tests the
+release, builds and pushes its images, and calls `deploy.yml`; a release that
+fails its tests deploys nothing, and a pre-release is not deployed. Run
+`deploy.yml` by hand (`workflow_dispatch`) to redeploy the latest release.
 
 Either way, it runs `config/deploy/deploy.sh` on the instance,
-which fast-forwards the checkout to `main` (`git merge --ff-only`), pulls the
-images and restarts the containers (`docker compose -f compose.server.yml
-pull` and `up -d`), and prunes unused images. It fails loudly rather than
-overwriting anything if the checkout has diverged from `main` or has local
-changes to tracked files.
+which checks out the latest release (the highest `vX.Y.Z` tag, without a
+pre-release suffix such as `-rc1`), pulls the images and restarts the
+containers (`docker compose -f compose.server.yml pull` and `up -d`), and
+prunes unused images. It fails loudly rather than overwriting anything if the
+checkout has local changes to tracked files that the release changes.
 
 Because GitHub-hosted runners don't have a small, stable IP range, this means
 opening inbound port 22 on the instance broadly rather than allowlisting
