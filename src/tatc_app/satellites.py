@@ -80,7 +80,7 @@ def expand_members(systems: Iterable[SpaceSystem]) -> List[Satellite]:
         systems (Iterable[SpaceSystem]): The satellites and constellations.
 
     Raises:
-        HTTPException: (422) if two members share a name.
+        ValueError: If two members share a name.
 
     Returns:
         List[Satellite]: The member satellites.

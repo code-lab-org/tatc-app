@@ -70,7 +70,7 @@ export function getInstrumentColors() {
 }
 
 // Derives the default color of an instrument from the satellite color, as
-// the server does (`instrument_color` of the server's CZML colors): the first
+// the server does (`instrument_color` of the server's `analysis/colors.py`): the first
 // instrument keeps the satellite color, and others rotate its hue evenly
 // (with a minimum saturation, so variants of gray colors stay distinct).
 export function defaultInstrumentColor(color, index, count) {

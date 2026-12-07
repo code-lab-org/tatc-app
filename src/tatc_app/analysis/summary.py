@@ -25,7 +25,8 @@ from ..generation.schemas import PointGenerator, PointGeneratorMethod
 # number of bins of histograms
 HISTOGRAM_BINS = 20
 
-# number of times at which the share of points observed so far is sampled
+# number of intervals between the times at which the share of points
+# observed so far is sampled
 COVERAGE_SAMPLES = 200
 
 
@@ -402,7 +403,7 @@ def coverage_curve(
         duration (float): The duration (seconds) of the analysis period.
 
     Returns:
-        CoverageCurve: The curve, sampled at `COVERAGE_SAMPLES` times.
+        CoverageCurve: The curve, sampled at `COVERAGE_SAMPLES` + 1 times.
     """
     times = curve_times(duration)
     total = weights.sum()

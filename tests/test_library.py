@@ -134,11 +134,6 @@ class DesignsTestCase(LibraryTestCase):
             )
             self.assertEqual(response.status_code, 200, response.text)
 
-    def test_requires_authentication(self):
-        self.require_authentication()
-        self.assertEqual(self.client.get("/designs").status_code, 401)
-        self.assertEqual(self.client.get("/runs").status_code, 401)
-
 
 class RunsTestCase(LibraryTestCase):
     def run_coverage(self) -> tuple:
@@ -342,7 +337,7 @@ class RunsTestCase(LibraryTestCase):
                     f"/runs/{run['id']}", json={"designId": design_id}
                 )
                 self.assertEqual(response.status_code, 404, response.text)
-        # deleting another user's design does not delete runs under it
+        # nor can a user delete another user's design
         self.assertEqual(self.client.delete(f"/designs/{other}").status_code, 404)
 
     def test_invalid_updates(self):

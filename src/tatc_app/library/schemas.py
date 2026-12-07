@@ -103,7 +103,8 @@ class RunInput(CamelModel):
     task_id: UUID = Field(
         ...,
         description="Identifier of the completed analysis task, whose results "
-        "summarize the run (for coverage and latency analyses).",
+        "summarize the run (for coverage, coincidence, and latency analyses, "
+        "and swath analyses over a region).",
     )
     request: Dict[str, Any] = Field(..., description="The analysis request.")
     design: Dict[str, Any] = Field(..., description="The design (as exported).")
@@ -154,8 +155,9 @@ class RunInfo(BaseModel):
     created: str = Field(..., description="Time (ISO 8601) it was saved.")
     summary: Optional[Dict[str, Any]] = Field(
         None,
-        description="Summary of the results (`CoverageSummary` or "
-        "`LatencySummary`), or null for analyses without one.",
+        description="Summary of the results (`CoverageSummary`, "
+        "`LatencySummary`, or `RegionSummary`), or null for analyses without "
+        "one.",
     )
 
 

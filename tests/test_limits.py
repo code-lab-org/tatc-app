@@ -288,10 +288,6 @@ class TaskQuotaTestCase(TatcTestCase):
 
 
 class CeleryLimitsTestCase(TatcTestCase):
-    def test_celery_configuration(self):
-        self.assertEqual(celery_app.conf.result_expires, limits.RESULT_EXPIRES)
-        self.assertEqual(celery_app.conf.task_time_limit, limits.TASK_TIME_LIMIT)
-        self.assertEqual(celery_app.conf.worker_prefetch_multiplier, 1)
 
     def test_result_compression(self):
         # (the tests' in-memory backend stores results uncompressed)

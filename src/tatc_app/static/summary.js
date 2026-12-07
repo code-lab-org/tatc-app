@@ -1,7 +1,8 @@
-// Summaries of coverage and latency results over a region (`summary` of
-// their results, see the server's `analysis/summary.py`): a row of headline
-// statistics and charts (the share of the region observed over time, and a
-// histogram of revisit or latency times), each with a table of its data.
+// Summaries of coverage, latency, and swath results over a region (`summary`
+// of their results, see the server's `analysis/summary.py` and
+// `swaths/summary.py`): a row of headline statistics and charts (the share of
+// the region observed over time, and a histogram of revisit or latency
+// times), each with a table of its data.
 // Charts are plain SVG, styled by the `summary-` classes of styles.css.
 
 import { durationUnit, formatDuration, formatKilometers, formatShare, formatValue } from "./index.js";
@@ -93,7 +94,7 @@ function axisTicks(max, unit, x) {
   }), function(v) { return { x: x(v * unit.seconds), label: formatValue(v) }; });
 }
 
-// Draws the gridlines and y-axis labels (shares, 0 to `max`), and the x-axis
+// Draws the gridlines and y-axis labels (shares, 0 to `yMax`), and the x-axis
 // labels at `xTicks` (values with positions).
 function drawAxes(svg, yMax, yTicks, xTicks, xTitle) {
   const axes = svgElement("g", { class: "summary-axes" });

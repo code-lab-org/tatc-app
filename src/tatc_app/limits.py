@@ -1,6 +1,6 @@
 """
 Limits on the work that requests may enqueue, so a shared deployment stays
-responsive for all users. Each limit is configured by an environment
+responsive for all users. Most limits are configured by an environment
 variable (see the README).
 
 Limits are read through this module (for example, `limits.MAX_POINTS`)

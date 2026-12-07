@@ -18,7 +18,7 @@
   <main id="viewer">
     <div id="cesiumContainer"></div>
 
-    <!-- Shown while Cesium prepares graphics, such as large footprints (index.js) -->
+    <!-- Shown while Cesium prepares graphics, such as large footprints (viewer.js) -->
     <div id="map-busy" class="dark-panel" role="status" aria-live="polite" hidden>
       <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
       <span>Drawing on the globe…</span>
@@ -510,7 +510,7 @@
           <div class="small" id="layer-filter-list"></div>
         </div>
 
-        <!-- Analysis results (coverage and latency, analysis.js) -->
+        <!-- Analysis results (coverage, coincidence, and latency, analysis.js) -->
         <div class="display-section" id="legend-section" style="display:none">
           <div class="display-section-title mb-1">Analysis Results</div>
           <select class="form-control form-control-sm legend-mode" id="coverage-mode" aria-label="Coverage results shown"></select>
@@ -537,7 +537,7 @@
     </aside>
   </main>
 
-  <!-- Sign in prompt (shown on arrival when not signed in) -->
+  <!-- Sign in prompt (shown on arrival when not signed in, or when a session expires) -->
   <div class="modal fade" id="login-dialog" tabindex="-1" role="dialog" aria-labelledby="login-dialog-title">
     <div class="modal-dialog modal-dialog-centered" role="document">
       <div class="modal-content dark-panel">

@@ -214,8 +214,8 @@ Saved Designs and Runs
 
 Signed-in users save designs (as the GUI exports them) and analysis runs to
 their account. A saved run keeps its request (to run it again), its design,
-and the summary of its results (for coverage and latency analyses), not the
-full results.
+and the summary of its results (for coverage, coincidence, and latency
+analyses, and swath analyses of a region), not the full results.
 
 .. autopydantic_model:: tatc_app.library.schemas.DesignInput
 

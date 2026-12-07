@@ -59,7 +59,8 @@ def generate_points_geojson(generator: PointGenerator) -> str:
 
     Raises:
         HTTPException: (422) if the specification is not valid, for example
-            if it generates more than `limits.MAX_POINTS` points.
+            if it generates more than `limits.MAX_POINTS` points, or (503)
+            if no worker generates them in time.
 
     Returns:
         str: The GeoJSON serialized points (with a `point_id` hash).
@@ -85,7 +86,8 @@ def generate_cells_geojson(generator: CellGenerator) -> str:
 
     Raises:
         HTTPException: (422) if the specification is not valid, for example
-            if it generates more than `limits.MAX_CELLS` cells.
+            if it generates more than `limits.MAX_CELLS` cells, or (503)
+            if no worker generates them in time.
 
     Returns:
         str: The GeoJSON serialized cells (with a `cell_id` hash).

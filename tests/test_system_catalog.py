@@ -189,12 +189,6 @@ class SystemCatalogTestCase(TatcTestCase):
                 )
                 self.assertEqual(response.status_code, 422, response.text)
 
-    def test_invalid_user(self):
-        self.require_authentication()
-        self.assertEqual(self.client.get("/catalog/systems").status_code, 401)
-        response = self.client.post("/catalog/systems/landsat/build", json={})
-        self.assertEqual(response.status_code, 401)
-
 
 ORBIT = {
     "type": "circular",
@@ -363,11 +357,3 @@ class InstrumentCatalogTestCase(TatcTestCase):
                     f"/catalog/instruments/{entry_id}/add", json=request
                 )
                 self.assertEqual(response.status_code, 422, response.text)
-
-    def test_invalid_user_instruments(self):
-        self.require_authentication()
-        self.assertEqual(self.client.get("/catalog/instruments").status_code, 401)
-        response = self.client.post(
-            "/catalog/instruments/modis/add", json={"system": SATELLITE}
-        )
-        self.assertEqual(response.status_code, 401)

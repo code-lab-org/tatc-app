@@ -24,7 +24,6 @@ class GeneratePointsTestCase(TatcTestCase):
         gdf = gdf.reindex(columns=sorted(gdf.columns))
         tatc_results = generate_points_uniform_spacing(5000e3)
         tatc_results = tatc_results.reindex(columns=sorted(tatc_results.columns))
-        print(tatc_results.columns)
         self.assertTrue(gdf.equals(tatc_results))
 
     def test_generate_points_fibonacci_lattice(self):

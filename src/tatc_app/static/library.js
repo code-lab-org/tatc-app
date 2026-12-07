@@ -166,10 +166,6 @@ const CURRENT_RUN = "current";
 let savedDesigns = [];
 let collapsedGroups = {};
 
-// The rows of the comparison of runs of each analysis with a summary (the
-// first is the headline metric, shown in the list of runs): {label,
-// value(summary), kind} (a share, duration, number, length in meters, or
-// count), and whether a row is `optional` (shown only if a run has a value).
 // The metrics of runs of coverage-like analyses (see `COVERAGE_TERMS`).
 function coverageRunMetrics(terms) {
   const twice = terms.twice.charAt(0).toUpperCase() + terms.twice.slice(1);
@@ -197,6 +193,10 @@ function coverageRunMetrics(terms) {
   };
 }
 
+// The rows of the comparison of runs of each analysis with a summary (the
+// first is the headline metric, shown in the list of runs): {label,
+// value(summary), kind} (a share, duration, number, length in meters, or
+// count), and whether a row is `optional` (shown only if a run has a value).
 const RUN_METRICS = {
   coverage: coverageRunMetrics(COVERAGE_TERMS.coverage),
   coincidence: coverageRunMetrics(COVERAGE_TERMS.coincidence),
@@ -491,7 +491,8 @@ function toggleCompared(id, compare) {
 }
 
 // Renders the comparison of the checked runs: a table of their metrics and
-// (for coverage) their shares of the region observed over time.
+// (for coverage, coincidence, and swaths) their shares of the region observed
+// over time.
 function renderComparison() {
   const container = $("#runs-compare").empty();
   const type = getAnalysisType();

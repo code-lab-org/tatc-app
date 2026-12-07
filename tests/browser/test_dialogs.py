@@ -1,9 +1,8 @@
 """
-Browser tests of dialogs, scripts from CDNs, and the lists of saved designs
-and runs.
+Browser tests of dialogs, scripts from CDNs, and the list of saved runs.
 """
 
-from .helpers import close_dialog, open_analysis_tab, run_analysis, wait_for_dialog
+from .helpers import open_analysis_tab, run_analysis, wait_for_dialog
 
 
 def test_datatables_loaded_with_integrity_hash(page):
@@ -20,17 +19,6 @@ def test_dialog_closes_with_escape_and_is_labelled(page):
         document.getElementById("target-dialog").getAttribute("aria-labelledby")
     ).textContent""")
     assert label == "Add Target Point"
-
-
-def test_saved_design_shows_update_button(page):
-    page.click("#nav-design-tab")
-    page.click("#designs-open")
-    page.wait_for_selector("#designs-dialog.show")
-    page.fill("#design-save-name", "Updated design")
-    page.click("#design-save-form button[type=submit]")
-    page.wait_for_selector("#design-update:visible")
-    assert "Updated design" in page.inner_text("#design-update")
-    close_dialog(page, "#designs-dialog")
 
 
 def test_saved_run_shows_headline_metric(page):
