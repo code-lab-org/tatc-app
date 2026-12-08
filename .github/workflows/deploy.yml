@@ -1,30 +1,23 @@
 name: Deploy to EC2
 
-# Deploys only after the images of a push to main are built, which happens
-# only once its tests pass (see ghcr-push-image.yml): every push builds the
-# images, so compose and config changes deploy then too, and a push that
-# fails its tests deploys nothing. Run by hand to redeploy without a push.
+# Deploys the latest release. Called by ghcr-push-image.yml once the images of
+# a published (non-pre-) release are pushed, which happens only once its tests
+# pass, so a release that fails its tests deploys nothing. Run by hand to
+# redeploy the latest release without publishing a new one.
 on:
-  workflow_run:
-    workflows: ["Build and push GHCR images"]
-    types:
-      - completed
-    branches:
-      - main
+  workflow_call:
   workflow_dispatch:
-
-# Serialize deploys so two SSH sessions never race `docker compose up -d`
-# against each other (for example, a manual run during a build's deploy, or
-# two pushes in quick succession) - queueing rather than cancelling means the
-# last run still lands on the latest images.
-concurrency:
-  group: deploy-ec2
-  cancel-in-progress: false
 
 jobs:
   deploy:
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
+    # Serialize deploys so two SSH sessions never race `docker compose up -d`
+    # against each other (for example, a manual run during a release's
+    # deploy) - queueing rather than cancelling means the last run still
+    # lands on the latest release.
+    concurrency:
+      group: deploy-ec2
+      cancel-in-progress: false
     steps:
       - name: Set up deploy key
         uses: webfactory/ssh-agent@v0.9.0
