@@ -8,17 +8,20 @@ The accepted platform types mirror the space objects of the `tatc` library
 and `SOCConstellation`. Each accepts every orbit type of
 `tatc.schemas.AllOrbits` (including two line elements, `{"type": "tle",
 "tle": [line1, line2]}`), except the last two, whose orbits are circular, and
-every instrument type of `tatc.schemas.AllInstruments` other than sounders (limb sounders, and radio
-occultation and GNSS reflectometry receivers, which have no view of targets to
-analyze), and attitude, subject to the library's own validation. A request
-without a `type` is treated as a `Satellite`.
+every instrument type of `tatc.schemas.AllInstruments`, and attitude, subject to
+the library's own validation. A request without a `type` is treated as a
+`Satellite`.
+
+Sounders (limb sounders, and radio occultation and GNSS reflectometry receivers)
+have no view of targets: analyses of views skip them, and those of soundings
+(`tatc_app.soundings`) skip other instruments.
 
 @author: Paul T. Grogan <paul.grogan@asu.edu>
 """
 
-from typing import Annotated, Any, Iterable, List, Union
+from typing import Annotated, Any, Iterable, List, Optional, Union
 
-from pydantic import AfterValidator, Discriminator, Tag
+from pydantic import Discriminator, Tag
 from tatc.schemas import (
     CommonGroundTrackConstellation,
     LimbSounder,
@@ -51,25 +54,48 @@ SpaceSystem = Union[
 ]
 
 # instruments whose soundings TAT-C analyzes with other methods: the analyses
-# of the views of instruments raise errors for them
+# of the views of instruments skip them, or raise errors if given one
 SOUNDERS = (LimbSounder, OccultationReceiver, ReflectometryReceiver)
 
 
-def _check_instruments(system: SpaceSystem) -> SpaceSystem:
+def is_sounder(instrument: Any) -> bool:
     """
-    Checks that a satellite or constellation carries no sounders.
+    Checks whether an instrument is a sounder, which has no view of targets.
+    """
+    return isinstance(instrument, SOUNDERS)
+
+
+def validate_views(systems: Iterable[SpaceSystem], index: Optional[int] = None) -> None:
+    """
+    Validates that each satellite or constellation has an instrument with a view
+    of targets to analyze (rather than only sounders).
+
+    Args:
+        systems (Iterable[SpaceSystem]): The satellites and constellations.
+        index (Optional[int]): The (valid) index of the instrument to analyze, or
+            `None` for all.
 
     Raises:
-        ValueError: If any instrument is a sounder.
+        ValueError: If any instrument to analyze of a system is a sounder, or all
+            are if analyzing every instrument.
     """
-    sounders = [i.name for i in system.instruments if isinstance(i, SOUNDERS)]
-    if sounders:
-        raise ValueError(
-            f"'{system.name}' carries sounders, which this application does not "
-            f"analyze: {', '.join(sounders)}. Remove limb, occultation, and "
-            "reflectometry instruments."
+    names = [
+        system.name
+        for system in systems
+        if system.instruments
+        and all(
+            is_sounder(instrument)
+            for instrument in (
+                system.instruments if index is None else [system.instruments[index]]
+            )
         )
-    return system
+    ]
+    if names:
+        raise ValueError(
+            "This analysis needs instruments that view targets, not sounders "
+            "(limb, occultation, or reflectometry instruments), whose soundings "
+            f"have their own analysis. Only sounders on: {', '.join(names)}."
+        )
 
 
 SpaceSystemInput = Annotated[
@@ -82,7 +108,6 @@ SpaceSystemInput = Annotated[
         Annotated[SOCConstellation, Tag("soc")],
     ],
     Discriminator(_get_space_system_type),
-    AfterValidator(_check_instruments),
 ]
 
 

@@ -242,7 +242,7 @@ class ValidateSpaceSystemTestCase(TatcTestCase):
                 self.assertIsNotNone(member["period"])
 
     def test_validate_sounders(self):
-        # sounders have no view of targets, so no analysis accepts them
+        # (analyses of soundings accept them)
         orbit = CircularOrbit(altitude=500e3, inclination=45, epoch=EPOCH)
         for entry in ("mls", "tgrs", "ddmi"):
             sounder = get_entry(entry).to_satellite(orbit).instruments[0]
@@ -256,8 +256,11 @@ class ValidateSpaceSystemTestCase(TatcTestCase):
                         "instruments": [INSTRUMENTS[0], instrument],
                     },
                 )
-                self.assertEqual(response.status_code, 422)
-                self.assertIn("carries sounders", response.text)
+                self.assertEqual(response.status_code, 200, response.text)
+                self.assertEqual(
+                    response.json()["members"][0]["instruments"],
+                    [INSTRUMENTS[0]["name"], instrument["name"]],
+                )
 
     def test_validate_invalid(self):
         response = self.client.post(

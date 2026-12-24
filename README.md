@@ -19,7 +19,8 @@ The application requires TAT-C version 3.12 and accepts all of its space-domain
 platforms: satellites and Walker, train, common-ground-track, MOG, and
 streets-of-coverage (SOC) constellations, with every orbit type (including two
 line elements, and repeat ground track and precessing orbits), instrument type
-(simple, pointed, and conical), and attitude (fixed angles, pointing at targets
+(simple, pointed, and conical, and limb, radio occultation, and GNSS reflectometry
+sounders), and attitude (fixed angles, pointing at targets
 or the sun glint, and schedules of them). It supports the following analyses, each split into parallel worker
 tasks and visualized with animated results (CZML) in the GUI:
  * Coverage and revisit (`/analyze/coverage`): observations of a grid of points and cells,
@@ -32,6 +33,9 @@ tasks and visualized with animated results (CZML) in the GUI:
    satellites and constellations) observe a point of the grid at once, within a time
    difference, as for cross-calibration matchups, with the statistics of coverage of those
    periods (and optionally their sampling sufficiency).
+ * Soundings (`/analyze/soundings`): the radio occultations, limb scans, and reflections
+   of navigation signals that sounders collect, where and at what local times they are, and
+   how they cover a grid of points, each sounding observing the points within a radius.
  * Ground track swaths (`/analyze/swaths`): instrument swaths that accumulate over the
    animation; optionally clipped to a region, with the share of its area observed over the
    analysis period, its observations and revisit, and optionally coincident swaths: the areas
@@ -45,14 +49,20 @@ tasks and visualized with animated results (CZML) in the GUI:
  * Design sweeps (`/analyze/sweep`): the coverage of a region, spacecraft sizes, and cost of
    every combination of values of parameters of a design, to find those that trade off best.
 
-Coverage, coincidence, and latency analyses, and design sweeps, optionally
+Coverage, coincidence, sounding, and latency analyses, and design sweeps, optionally
 assess event response: the time from an event, equally likely to begin at any time of the analysis
-period, to the next observation (or coincidence) of its place, or to the
+period, to the next observation (or coincidence, or sounding) of its place, or to the
 delivery of an observation, and the share of events answered by a deadline.
 
-They also optionally measure the value of each member of the design: how their
+These analyses (other than sweeps) also optionally measure the value of each member of the design: how their
 results change without each satellite (or constellation) and, for latency,
 without each ground station and relay.
+
+Sounders have no view of targets, so only analyses of soundings use them: others
+skip the sounders of a satellite, and refuse one with nothing else. The navigation
+satellites whose signals they receive are those of the TAT-C catalog, in idealized
+orbits, so the number and pattern of occultations and reflections are
+representative, but not each one.
 
 Coverage and latency results also summarize the region: the share of it
 observed (or downlinked), distributions of revisit (or latency) times, and the
@@ -102,8 +112,8 @@ those of the catalog (NASA's Tracking and Data Relay Satellites) as relays.
 
 Instruments of the TAT-C instrument catalog can also be added to any
 satellite or constellation: `GET /catalog/instruments` lists the instruments
-whose views TAT-C analyzes (not limb sounders, or radio occultation or GNSS
-reflectometry receivers, which the application does not analyze),
+that TAT-C analyzes, including limb sounders and radio occultation and GNSS
+reflectometry receivers,
 and `POST /catalog/instruments/{entry_id}/add` adds a configuration to a
 satellite or constellation. Each configuration is built for the satellite's
 orbit, the analysis time step, and (for scheduled tilts) the analysis period.
@@ -121,7 +131,7 @@ and response bodies.
 
 | Endpoint | Description |
 | --- | --- |
-| `POST /analyze/{analysis}` | Enqueue an analysis (`coverage`, `coincidence`, `swaths`, `latency`, `overflight`, or `sweep`) and respond with its task identifiers |
+| `POST /analyze/{analysis}` | Enqueue an analysis (`coverage`, `coincidence`, `soundings`, `swaths`, `latency`, `overflight`, or `sweep`) and respond with its task identifiers |
 | `GET /analyze/{analysis}/{task_id}` | Retrieve the results of a completed analysis |
 | `GET /analyze/{analysis}/{task_id}/czml` | Retrieve the animated results of a completed analysis (other than a `sweep`) as a CZML document |
 | `POST /analyze/orbit-track`, `POST /analyze/ground-track` | Enqueue orbit tracks or ground tracks (with `GET .../{task_id}` to retrieve them) |
@@ -251,6 +261,11 @@ deployment stays responsive. Set these limits for the server:
    analysis
  * `TATC_MAX_SWEEP_POINTS`: maximum number of points of a design sweep, over
    all of its designs (default: `100000`)
+ * `TATC_MAX_SOUNDINGS`: maximum number of soundings of an analysis, as
+   estimated from its instruments and period (default: `250000`)
+ * `TATC_MAX_SOUNDING_OBSERVATIONS`: maximum number of observations of points
+   by soundings, as estimated: each sounding observes every point within the
+   radius (default: `2000000`)
  * `TATC_MAX_ACTIVE_ANALYSES`: maximum number of analyses (including orbit
    and ground tracks) each user may have
    running at once (default: `3`; `0` for no limit). Further analyses are

@@ -30,6 +30,7 @@ class AnalysisType(str, Enum):
     swaths = "swaths"
     latency = "latency"
     access = "access"
+    soundings = "soundings"
     sweep = "sweep"
 
 

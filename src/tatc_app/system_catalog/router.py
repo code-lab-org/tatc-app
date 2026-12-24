@@ -118,9 +118,7 @@ async def list_catalog_relays() -> List[CatalogRelay]:
 @router.get("/instruments", response_model=List[CatalogInstrumentEntry])
 async def list_catalog_instruments() -> List[CatalogInstrumentEntry]:
     """
-    Endpoint to list the instruments of the TAT-C instrument catalog whose
-    views TAT-C analyzes (not limb sounders, or radio occultation or GNSS
-    reflectometry receivers).
+    Endpoint to list the instruments of the TAT-C instrument catalog.
 
     Returns:
         List[CatalogInstrumentEntry]: The instruments.

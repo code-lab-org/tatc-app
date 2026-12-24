@@ -221,6 +221,13 @@ const RUN_METRICS = {
   },
   coverage: coverageRunMetrics(COVERAGE_TERMS.coverage),
   coincidence: coverageRunMetrics(COVERAGE_TERMS.coincidence),
+  soundings: {
+    rows: [
+      { label: "Soundings each day", value: function(s) { return s.soundings.per_day; }, kind: "number" },
+      { label: "Soundings in the region", value: function(s) { return s.soundings.in_region; }, kind: "count" },
+      { label: "Radius of a sounding", value: function(s) { return s.soundings.radius; }, kind: "length" }
+    ].concat(coverageRunMetrics(COVERAGE_TERMS.soundings).rows)
+  },
   // (swaths over a region)
   swaths: {
     curveTerms: COVERAGE_TERMS.region,

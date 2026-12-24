@@ -300,8 +300,27 @@
               </div>
             </div>
 
-            <!-- Coverage and coincidence: sampling sufficiency -->
-            <div class="analysis-panel" data-analysis="coverage coincidence">
+            <!-- Soundings -->
+            <div class="analysis-panel" data-analysis="soundings">
+              <div class="form-group row">
+                <label for="soundings-radius" class="col-sm-5 col-form-label" title="Distance from a point within which a sounding observes it">Radius of a sounding</label>
+                <div class="input-group col-sm-7">
+                  <input type="number" min="1" max="2000" value="250" step="any" class="form-control" id="soundings-radius">
+                  <div class="input-group-append"><span class="input-group-text">km</span></div>
+                </div>
+              </div>
+              <div class="form-group row">
+                <label for="soundings-step" class="col-sm-5 col-form-label" title="Time step at which reflections (of GNSS reflectometry receivers) are sampled, each sample being a sounding">Reflections every</label>
+                <div class="input-group col-sm-7">
+                  <input type="number" min="1" max="3600" value="60" step="1" class="form-control" id="soundings-step">
+                  <div class="input-group-append"><span class="input-group-text">s</span></div>
+                </div>
+              </div>
+              <p class="small text-muted">Navigation satellites have idealized orbits from the catalog, so the number and pattern of occultations and reflections are representative, but not each one.</p>
+            </div>
+
+            <!-- Coverage, coincidence, and soundings: sampling sufficiency -->
+            <div class="analysis-panel" data-analysis="coverage coincidence soundings">
               <div class="form-group">
                 <div class="form-check">
                   <input type="checkbox" class="form-check-input" id="sufficiency-enabled">
@@ -530,8 +549,8 @@
               </div>
             </div>
 
-            <!-- Coverage, coincidence, latency, and sweep: event response -->
-            <div class="analysis-panel" data-analysis="coverage coincidence latency sweep">
+            <!-- Coverage, coincidence, soundings, latency, and sweep: event response -->
+            <div class="analysis-panel" data-analysis="coverage coincidence soundings latency sweep">
               <div class="form-group">
                 <div class="form-check">
                   <input type="checkbox" class="form-check-input" id="event-response-enabled">
@@ -556,8 +575,8 @@
               </div>
             </div>
 
-            <!-- Coverage, coincidence, and latency: value of each member -->
-            <div class="analysis-panel" data-analysis="coverage coincidence latency">
+            <!-- Coverage, coincidence, soundings, and latency: value of each member -->
+            <div class="analysis-panel" data-analysis="coverage coincidence soundings latency">
               <div class="form-group">
                 <div class="form-check">
                   <input type="checkbox" class="form-check-input" id="member-value-enabled">
@@ -599,6 +618,7 @@
               </div>
             </div>
 
+            <div class="small text-muted mb-2" id="analysis-skipped" role="status" style="display:none"></div>
             <div class="row">
               <div class="col-sm-6">
                 <button type="button" class="btn btn-primary btn-block" id="analysis-run">
@@ -679,14 +699,19 @@
           <div class="small" id="layer-filter-list"></div>
         </div>
 
-        <!-- Analysis results (coverage, coincidence, and latency, analysis.js) -->
+        <!-- Analysis results (coverage, coincidence, soundings, and latency, analysis.js) -->
         <div class="display-section" id="legend-section" style="display:none">
           <div class="display-section-title mb-1">Analysis Results</div>
           <select class="form-control form-control-sm legend-mode" id="coverage-mode" aria-label="Coverage results shown"></select>
           <select class="form-control form-control-sm legend-mode" id="coincidence-mode" aria-label="Coincidence results shown"></select>
+          <select class="form-control form-control-sm legend-mode" id="soundings-mode" aria-label="Sounding results shown"></select>
           <select class="form-control form-control-sm legend-mode" id="latency-mode" aria-label="Latency results shown"></select>
           <div class="colorbar mt-2" id="legend-colorbar"></div>
           <div class="colorbar-labels"><span id="legend-min"></span><span id="legend-max"></span></div>
+          <div class="form-check small mt-1" id="legend-soundings-control">
+            <input type="checkbox" class="form-check-input" id="legend-soundings" checked>
+            <label for="legend-soundings" class="form-check-label" title="A dot at each sounding, in the color of its instrument">Soundings so far</label>
+          </div>
           <div class="form-check small mt-1">
             <input type="checkbox" class="form-check-input" id="colorbar-custom">
             <label for="colorbar-custom" class="form-check-label">Custom range</label>

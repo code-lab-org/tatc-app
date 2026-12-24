@@ -13,6 +13,10 @@ export const RESPONSE_TERMS = {
     answer: "the next coincidence",
     detail: "Events that begin during a coincidence are answered at once."
   },
+  soundings: {
+    answer: "the next sounding",
+    detail: "Events that begin during a sounding are answered at once."
+  },
   latency: {
     answer: "the delivery of an observation",
     detail: "Each observation counts once, at its midpoint, however long it lasts: " +
@@ -21,8 +25,9 @@ export const RESPONSE_TERMS = {
 };
 
 // The terms of the results of coverage-like analyses, by type: of the
-// observations of points (coverage), or of their coincident observations
-// (coincidence), whose results have the same statistics.
+// observations of points (coverage), of their coincident observations
+// (coincidence), or of the soundings near them (soundings), whose results have
+// the same statistics.
 export const COVERAGE_TERMS = {
   coverage: {
     observed: "Region observed",
@@ -56,6 +61,21 @@ export const COVERAGE_TERMS = {
     curveTitle: "Share of the region's area observed in common so far",
     curveSubtitle: "Within coincident swaths of two satellites at least once",
     curveColumn: "In common"
+  },
+  soundings: {
+    observed: "Region sounded",
+    revisited: "Sounded twice or more",
+    twice: "sounded at least twice",
+    neverTwice: "no point is sounded twice",
+    revisit: "Mean time between soundings",
+    revisitAxis: "Mean time between soundings",
+    revisitPoints: "Points sounded at least twice",
+    access: "Mean sounding duration",
+    accessDetail: "of points sounded, joining soundings that overlap in time",
+    curveTitle: "Share of the region sounded so far",
+    curveSubtitle: "At least one sounding within the radius",
+    curveColumn: "Sounded",
+    samples: "Times sounded"
   },
   coincidence: {
     observed: "Region with coincidences",

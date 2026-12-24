@@ -164,7 +164,7 @@ function renderCatalogInstruments() {
   });
   if (!instruments.length) {
     container.append($("<span>").addClass("text-muted").text(
-      members.length ? "None cataloged (other than sounders)." : "Select satellites."
+      members.length ? "None cataloged." : "Select satellites."
     ));
   }
   $("#catalog-load").prop("disabled", members.length == 0);
@@ -238,7 +238,10 @@ const INSTRUMENT_CLASS_LABELS = {
   lidar: "Lidars",
   profiler: "Profilers",
   geostationary: "Geostationary Imagers",
-  geostationary_regional: "Geostationary Regional Imagers"
+  geostationary_regional: "Geostationary Regional Imagers",
+  limb: "Limb Sounders",
+  occultation: "Radio Occultation Receivers",
+  reflectometry: "GNSS Reflectometry Receivers"
 };
 
 let catalogInstruments = null;

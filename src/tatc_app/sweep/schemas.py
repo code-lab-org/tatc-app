@@ -28,7 +28,12 @@ from .. import limits
 from ..analysis.schemas import EventResponseOptions, PeriodRequest, check_listed
 from ..analysis.summary import ValueMetrics
 from ..generation.schemas import PointGenerator
-from ..satellites import SpaceSystem, SpaceSystemInput, expand_members
+from ..satellites import (
+    SpaceSystem,
+    SpaceSystemInput,
+    expand_members,
+    validate_views,
+)
 from ..sizing.schemas import MAX_YEARS, SizingOptions, check_design_life
 from ..utils.schemas import CamelModel
 
@@ -296,6 +301,14 @@ class SweepRequest(PeriodRequest):
         if given is not None:
             request._given = list(given)
         return request
+
+    @model_validator(mode="after")
+    def validate_instruments(self) -> "SweepRequest":
+        """
+        Validates every satellite and constellation has a view to analyze.
+        """
+        validate_views(self.satellites)
+        return self
 
     @model_validator(mode="after")
     def validate_points(self) -> "SweepRequest":

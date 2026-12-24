@@ -11,6 +11,20 @@ by `__version__` in `src/tatc_app/__init__.py`.
 
 ### Added
 
+- Analyses of soundings (`/analyze/soundings`, and Soundings on the Analysis
+  tab): the radio occultations, limb scans, and reflections of navigation signals
+  that satellites collect, their number, latitudes, and local times of day, and
+  how they cover a grid of points, each sounding observing the points within a
+  radius. The map shows each sounding as it is made. Results have the statistics
+  of coverage, with any sampling sufficiency, event response, and value of each
+  satellite.
+  - Limb, radio occultation, and GNSS reflectometry instruments have forms, and
+    are listed in the instrument catalog and carried by satellites of the system
+    catalog (such as COSMIC-2, CYGNSS, Aura, and Metop). Other analyses skip them,
+    and refuse a satellite with no other instrument (HTTP 422).
+  - An analysis has up to `TATC_MAX_SOUNDINGS` soundings (250,000 by default) and
+    `TATC_MAX_SOUNDING_OBSERVATIONS` observations of points by them (2 million by
+    default), as estimated. Update the server and workers together.
 - Design sweeps (`/analyze/sweep`, and Design Sweep on the Analysis tab): the
   coverage of a region, and any event response, of every combination of values of
   up to four parameters of a design, with the size of the spacecraft that vary
@@ -107,11 +121,7 @@ by `__version__` in `src/tatc_app/__init__.py`.
     are outside its bounds, which were left out.
   - Instruments with fields of regard wider than 180 degrees observe to the
     horizon, rather than less the wider they are.
-- The system catalog adds CYGNSS. Its reflectometry receivers, as limb sounders
-  and radio occultation receivers, are not analyzed, so its satellites load
-  with TAT-C's default instrument.
-- Satellites with sounders (limb, occultation, or reflectometry instruments,
-  new in TAT-C's schemas) are rejected (HTTP 422).
+- The system catalog adds CYGNSS.
 - Regions follow their edges as drawn, straight in longitude and latitude,
   including swath regions with edges longer than 180 degrees of longitude. In
   requests, a region across the antimeridian has longitudes beyond 180 degrees

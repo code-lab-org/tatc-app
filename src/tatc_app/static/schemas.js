@@ -6,14 +6,15 @@
 //   key:      property path in the schema object (e.g. "ascending_node.time")
 //   label:    form label
 //   type:     number | integer | text | select | checkbox | datetime | time |
-//             duration | durations | points | tle | omm | note
+//             duration | durations | points | choices | tle | omm | note
 //   unit:     unit displayed in the form
 //   scale:    SI value per form unit (default 1), e.g. 1000 for km -> m
 //   min, max, step: input constraints (form units)
 //   default:  default value (SI units), or a function returning it
 //   optional: if true, a blank input removes the property (library default)
 //   placeholder: text of a blank optional input (default "(default)")
-//   options:  for selects, a list of {value, label} (values may be any JSON)
+//   options:  for selects, a list of {value, label} (values may be any JSON), and
+//             for choices (a list of any number of them)
 //   showIf:   optional function(object) to show the field conditionally
 //   help:     optional tooltip
 //   get, set: optional functions get(object) and set(object, value) of a
@@ -288,16 +289,50 @@ export const ATTITUDE_SPECS = {
   }
 };
 
+const RESOURCE_FIELDS = [
+  { key: "resources.mass", label: "Mass", type: "number", unit: "kg", min: 0, step: "any", optional: true, placeholder: "none", group: "resources", help: "Mass of the instrument, by a share of which to size a spacecraft without a dry mass (see Sizing)" },
+  { key: "resources.power", label: "Power", type: "number", unit: "W", min: 0, step: "any", optional: true, placeholder: "none", group: "resources", help: "Power the instrument uses, for spacecraft sizing" }
+];
+
 // (the lighting constraints share a row)
 const COMMON_INSTRUMENT_FIELDS = [
   { key: "min_access_time", label: "Min. access", type: "duration", unit: "s", min: 0, step: "any", default: 0 },
   { key: "req_target_sunlit", label: "Target", type: "select", default: null, options: SUNLIT_OPTIONS, group: "lighting" },
   { key: "req_self_sunlit", label: "Satellite", type: "select", default: null, options: SUNLIT_OPTIONS, group: "lighting" },
   _.assign({ key: "min_target_solar_elevation", label: "Min. solar elev.", type: "number", min: -90, max: 90, optional: true, group: "lighting" }, ANGLE),
-  _.assign({ key: "max_target_solar_elevation", label: "Max. solar elev.", type: "number", min: -90, max: 90, optional: true, group: "lighting" }, ANGLE),
-  { key: "resources.mass", label: "Mass", type: "number", unit: "kg", min: 0, step: "any", optional: true, placeholder: "none", group: "resources", help: "Mass of the instrument, by a share of which to size a spacecraft without a dry mass (see Sizing)" },
-  { key: "resources.power", label: "Power", type: "number", unit: "W", min: 0, step: "any", optional: true, placeholder: "none", group: "resources", help: "Power the instrument uses, for spacecraft sizing" }
-];
+  _.assign({ key: "max_target_solar_elevation", label: "Max. solar elev.", type: "number", min: -90, max: 90, optional: true, group: "lighting" }, ANGLE)
+].concat(RESOURCE_FIELDS);
+
+// --- Sounders ---
+
+const SOUNDER_NOTE = { type: "note", label: "Has no view of targets: only analyses of soundings use it." };
+
+// The navigation systems of the server's catalog whose signals a receiver
+// tracks.
+const CONSTELLATIONS_FIELD = {
+  key: "constellations", label: "Signals received", type: "choices", default: ["gps", "galileo"],
+  options: [
+    { value: "gps", label: "GPS" }, { value: "galileo", label: "Galileo" },
+    { value: "glonass", label: "GLONASS" }, { value: "beidou", label: "BeiDou" }
+  ]
+};
+
+// Whether the share of occultations recorded of a receiver is one for all of
+// them, or else one of each constellation (or of setting and rising ones).
+function hasOneYield(receiver) {
+  return !_.isPlainObject(receiver.recording_yield);
+}
+
+function hasYieldByConstellation(receiver) {
+  return !hasOneYield(receiver) && !_.has(receiver.recording_yield, "setting") && !_.has(receiver.recording_yield, "rising");
+}
+
+// Whether a reflectometry receiver has one antenna with a simple beam (as it
+// does by default).
+function hasOneBeam(receiver) {
+  const antennas = receiver.antennas || [];
+  return antennas.length < 2 && !_.get(antennas, "0.pattern");
+}
 
 export const INSTRUMENT_SPECS = {
   instrument: {
@@ -336,8 +371,66 @@ export const INSTRUMENT_SPECS = {
       _.assign({ key: "beam_width", label: "Beam width", type: "number", min: 0, max: 90, optional: true, group: "samples", help: "Angular width of the beam (such as its half-power width), which sizes ground samples (blank if not modeled)" }, ANGLE),
       _.assign({ key: "scan_sample_spacing", label: "Sample spacing", type: "number", min: 0, max: 180, optional: true, group: "samples", help: "Scan azimuth between neighboring samples along the scanned arc (blank if not modeled)" }, ANGLE)
     ].concat(COMMON_INSTRUMENT_FIELDS)
+  },
+  occultation: {
+    label: "Radio occultation (sounder)",
+    sounder: true,
+    fields: [
+      SOUNDER_NOTE,
+      _.assign({}, CONSTELLATIONS_FIELD, {
+        // (a share recorded of each constellation is only of those tracked)
+        set: function(o, constellations) {
+          o.constellations = constellations;
+          if (hasYieldByConstellation(o)) {
+            o.recording_yield = _.zipObject(constellations, _.map(constellations, function(c) {
+              return _.has(o.recording_yield, c) ? o.recording_yield[c] : 1;
+            }));
+          }
+        }
+      }),
+      _.assign({ key: "max_yaw", label: "Max. yaw", type: "number", min: 0, max: 90, default: 65, help: "Largest angle of a transmitter from the satellite's velocity or anti-velocity, in the local horizontal plane" }, ANGLE),
+      { key: "min_profile_duration", label: "Min. duration", type: "duration", unit: "s", min: 0, step: "any", default: 30, help: "Shortest occultation that counts" },
+      { key: "sample_elevation", label: "Sample elevation", type: "number", unit: "km", scale: 1000, step: "any", default: -80000, help: "Elevation of the straight line between the satellites (without refraction, so below ground for the lower atmosphere) at which to locate each occultation" },
+      { key: "recording_yield", label: "Recorded", type: "number", unit: "%", scale: 0.01, min: 0, max: 100, step: "any", optional: true, placeholder: "100", showIf: hasOneYield, help: "Share of occultations that give a profile, drawn at random (the same ones in every analysis)" },
+      { type: "note", label: "The share of occultations recorded depends on the constellation or direction: edit it in the JSON tab.", showIf: function(o) { return !hasOneYield(o); } }
+    ].concat(RESOURCE_FIELDS)
+  },
+  limb: {
+    label: "Limb scan (sounder)",
+    sounder: true,
+    fields: [
+      SOUNDER_NOTE,
+      { key: "scan_elevations", label: "Scan elevations (km)", type: "numbers", scale: 1000, default: [10000, 30000, 50000, 70000, 90000], span: 4, help: "Tangent point elevations of the samples of a vertical scan" },
+      _.assign({ key: "scan_azimuth", label: "View azimuth", type: "number", min: 0, max: 359.999, default: 0, help: "From the satellite's velocity: 0 forward, 90 to the left, 180 rearward" }, ANGLE),
+      { key: "scan_duration", label: "Scan duration", type: "duration", unit: "s", min: 0, step: "any", default: 20 },
+      { key: "cycle_period", label: "Scan every", type: "duration", unit: "s", min: 0, step: "any", optional: true, placeholder: "duration", help: "Time between the starts of scans (or of a cycle of several scans). Blank to scan without pause" },
+      { key: "sample_elevation", label: "Sample elevation", type: "number", unit: "km", scale: 1000, step: "any", optional: true, placeholder: "middle", help: "Tangent point elevation at which to locate each scan (blank for the middle of its elevations)" },
+      { type: "note", label: "Each cycle has several scans: edit them in the JSON tab.", showIf: function(o) { return !_.isEmpty(o.scans); } }
+    ].concat(RESOURCE_FIELDS)
+  },
+  reflectometry: {
+    label: "GNSS reflectometry (sounder)",
+    sounder: true,
+    fields: [
+      SOUNDER_NOTE,
+      CONSTELLATIONS_FIELD,
+      { key: "max_reflections", label: "Reflections at once", type: "integer", min: 1, optional: true, placeholder: "4", help: "Most reflections tracked at once: those received best" },
+      _.assign({ key: "max_incidence_angle", label: "Max. incidence", type: "number", min: 0, max: 90, default: 90, help: "Largest angle of a reflection from the surface's vertical" }, ANGLE),
+      { key: "min_range_corrected_gain", label: "Min. corrected gain", type: "number", min: 0, step: "any", optional: true, placeholder: "0", help: "Least gain toward a reflection over the squares of its distances (meters) to both satellites, times 10^27, as CYGNSS defines it" },
+      { key: "antennas.0.peak_gain", label: "Antenna gain", type: "number", unit: "dBi", step: "any", optional: true, placeholder: "13", group: "antenna", showIf: hasOneBeam },
+      _.assign({ key: "antennas.0.beamwidth", label: "Beamwidth", type: "number", min: 0, max: 360, optional: true, placeholder: "60", group: "antenna", showIf: hasOneBeam, help: "Full width of the antenna's beam at half its power" }, ANGLE),
+      _.assign({ key: "antennas.0.boresight_off_nadir", label: "Off nadir", type: "number", min: 0, max: 180, optional: true, placeholder: "0", group: "antenna", showIf: hasOneBeam, help: "Angle of the antenna's boresight from nadir" }, ANGLE),
+      _.assign({ key: "antennas.0.boresight_azimuth", label: "Azimuth", type: "number", min: 0, max: 359.999, optional: true, placeholder: "0", group: "antenna", showIf: hasOneBeam, help: "Azimuth of the antenna's boresight from the satellite's velocity: 90 to the right" }, ANGLE),
+      { type: "note", label: "Its several antennas, or measured gain patterns, are edited in the JSON tab.", showIf: function(o) { return !hasOneBeam(o); } }
+    ].concat(RESOURCE_FIELDS)
   }
 };
+
+// Whether an instrument is a sounder: it has no view of targets, and only
+// analyses of soundings use it.
+export function isSounder(instrument) {
+  return Boolean(specOf(INSTRUMENT_SPECS, instrumentType(instrument)).sounder);
+}
 
 // Fields (other than `type`) whose presence implies the type of an instrument
 // without one (as the library infers it, written before the field existed).
@@ -679,12 +772,13 @@ export function sweepParameters(system) {
   }
   const orbit = system.orbit || {};
   const platform = specOf(PLATFORM_SPECS, system.type);
+  // (a sweep analyzes coverage, which sounders do not have)
   return _.flatten([
     list(platform.label, "", platform.fields, system),
     list("Orbit", "orbit.", specOf(ORBIT_SPECS, orbit.type).fields, orbit),
     _.flatten(_.map(system.instruments, function(instrument, i) {
       const name = instrument.name || "Instrument " + i;
-      return list("Instrument: " + name, "instruments." + i + ".",
+      return isSounder(instrument) ? [] : list("Instrument: " + name, "instruments." + i + ".",
         specOf(INSTRUMENT_SPECS, instrumentType(instrument)).fields, instrument, name);
     })),
     list("Spacecraft", "", SPACECRAFT_FIELDS, system)
@@ -879,7 +973,7 @@ function fromFormValue(field, value) {
 export function renderFields(container, fields, object, onChange, columns) {
   columns = columns || 2;
   function spanOf(field) {
-    const wide = _.includes(["tle", "omm", "text", "points", "numbers", "durations"], field.type);
+    const wide = _.includes(["tle", "omm", "text", "points", "numbers", "durations", "choices"], field.type);
     return Math.min(field.span || (wide ? columns : field.type == "datetime" && columns >= 4 ? 2 : 1), columns);
   }
   const shown = _.filter(fields, function(field) {
@@ -928,6 +1022,30 @@ export function renderFields(container, fields, object, onChange, columns) {
         }
         onChange(field.key);
       });
+    } else if (field.type == "choices") {
+      const list = $("<div>").attr({ id: id, role: "group", "aria-label": field.label });
+      _.forEach(field.options, function(option, k) {
+        list.append($("<div>").addClass("form-check form-check-inline").append(
+          $("<input type='checkbox'>").addClass("form-check-input").attr("id", id + "-" + k).val(option.value)
+            .prop("checked", _.includes(value, option.value)),
+          $("<label>").addClass("form-check-label").attr("for", id + "-" + k).text(option.label)
+        ));
+      });
+      list.on("change", "input", function() {
+        // (any others, set in JSON, are kept)
+        const listed = _.map(field.options, "value");
+        const checked = list.find("input:checked").map(function() { return $(this).val(); }).get();
+        const chosen = checked.concat(_.difference(field.get ? field.get(object) : _.get(object, field.key), listed));
+        if (field.set) {
+          field.set(object, chosen);
+        } else {
+          _.set(object, field.key, chosen);
+        }
+        onChange(field.key);
+      });
+      row.append(group.append(label.removeAttr("for"), list));
+      count += span;
+      return;
     } else if (field.type == "checkbox") {
       input = $("<input type='checkbox'>").addClass("form-check-input");
       input.prop("checked", !!value);

@@ -207,19 +207,22 @@ class SystemCatalogTestCase(TatcTestCase):
         self.assertEqual([i.name for i in satellite.instruments], ["Default"])
         self.assertFalse(any("cataloged instrument" in w for w in result["warnings"]))
 
-    def test_build_without_sounders(self):
-        # COSMIC-2 and CYGNSS carry only sounders, which are not analyzed
-        for system_id in ("cosmic_2", "cygnss"):
+    def test_build_sounders(self):
+        for system_id, instrument in (
+            ("cosmic_2", "TGRS"),
+            ("cygnss", "DDMI"),
+            ("timed", "SABER"),
+        ):
             with self.subTest(system=system_id):
                 result = self.build(system_id)
                 for satellite in result["satellites"]:
                     system = adapter.validate_python(satellite)
-                    self.assertEqual([i.name for i in system.instruments], ["Default"])
-                self.assertTrue(any("sounders" in w for w in result["warnings"]))
-        # Aura carries MLS, a limb sounder, with other instruments or none
-        eos = next(s for s in list_satellite_systems() if s.id == "eos")
-        aura = next(s for s in eos.spacecraft if s.name == "Aura")
-        self.assertNotIn("mls", [i.id for i in aura.instruments])
+                    self.assertEqual([i.name for i in system.instruments], [instrument])
+        # with instruments that view targets
+        satellite = adapter.validate_python(self.build("metop")["satellites"][0])
+        names = [i.name for i in satellite.instruments]
+        self.assertIn("GRAS", names)
+        self.assertIn("AVHRR", names)
 
     def test_build_without_gp_elements(self):
         result = self.build("trmm", members=["trmm"])
@@ -321,9 +324,12 @@ class InstrumentCatalogTestCase(TatcTestCase):
         swath = next(c for c in modis["configurations"] if c["id"] == "swath")
         self.assertEqual((swath["grade"], swath["instruments"]), ("timing", 1))
         self.assertTrue(entries["oci"]["configurations"][0]["tilt_schedule"])
-        # sounders are analyzed with other methods
-        for sounder in ("mls", "saber", "gras", "tgrs", "ddmi"):
-            self.assertNotIn(sounder, entries)
+        for sounder, kind in (
+            ("mls", "limb"),
+            ("tgrs", "occultation"),
+            ("ddmi", "reflectometry"),
+        ):
+            self.assertEqual(entries[sounder]["instrument_class"], kind)
 
     def test_add_every_configuration(self):
         entries = self.client.get("/catalog/instruments").json()
@@ -338,6 +344,17 @@ class InstrumentCatalogTestCase(TatcTestCase):
                         len(result["system"]["instruments"]),
                         configuration["instruments"],
                     )
+
+    def test_add_sounder(self):
+        # a sounder does not change how the other instruments point
+        system = self.add("modis", replace=True)["system"]
+        self.assertIsNotNone(system["attitude"])
+        result = self.add("tgrs", system=system)
+        self.assertEqual(result["system"]["attitude"], system["attitude"])
+        self.assertFalse(result["attitude_changed"])
+        self.assertEqual(
+            [i["name"] for i in result["system"]["instruments"]], ["MODIS", "TGRS"]
+        )
 
     def test_replace(self):
         result = self.add("modis", replace=True)
@@ -429,7 +446,7 @@ class InstrumentCatalogTestCase(TatcTestCase):
         )
 
     def test_add_unknown_instrument(self):
-        for entry_id in ("unknown", "mls"):
+        for entry_id in ("unknown", "cosmic_2"):
             with self.subTest(entry_id=entry_id):
                 response = self.client.post(
                     f"/catalog/instruments/{entry_id}/add", json={"system": SATELLITE}

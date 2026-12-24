@@ -21,6 +21,7 @@ from tatc.analysis import collect_ground_track, collect_orbit_track
 from tatc.schemas import Instrument, Satellite
 
 from ..generation.schemas import TimeGenerator
+from ..satellites import is_sounder
 from ..worker import app
 from .colors import assign_colors
 from .schemas import get_display_times
@@ -92,8 +93,8 @@ def compute_member_track(
     satellite: Satellite, times: pd.DatetimeIndex, epoch: datetime
 ) -> MemberTrack:
     """
-    Computes the orbit track (and instrument footprints) of a member
-    satellite to animate results.
+    Computes the orbit track (and instrument footprints, which sounders do not
+    have) of a member satellite to animate results.
 
     Args:
         satellite (tatc.schemas.Satellite): The satellite.
@@ -114,7 +115,11 @@ def compute_member_track(
                 if has_circular_footprint(
                     satellite.instruments[index], orbit_tracks[index]
                 )
-                else collect_ground_track(satellite, times, index)
+                else (
+                    orbit_tracks[index].iloc[:0]
+                    if is_sounder(satellite.instruments[index])
+                    else collect_ground_track(satellite, times, index)
+                )
             )
             for index in indices
         ],
