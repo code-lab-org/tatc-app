@@ -7,7 +7,7 @@ Task specifications for latency analysis endpoints.
 import functools
 import json
 from datetime import datetime, timedelta
-from typing import List, NamedTuple, Optional, Tuple
+from typing import Callable, List, NamedTuple, Optional, Tuple
 
 import geopandas as gpd
 import numpy as np
@@ -25,10 +25,12 @@ from tatc.analysis import (
 from tatc.schemas import Crosslinks, GroundStation, Relay, Satellite
 
 from ..analysis.response import compute_delivery_response, grid_response
-from ..analysis.schemas import EventResponseOptions, get_display_times
+from ..analysis.schemas import EventResponseOptions, ValuedMember, get_display_times
 from ..analysis.summary import (
     DeliveryRoutes,
+    MemberKind,
     Weighting,
+    seconds,
     summarize_latency,
     summarize_response,
     summarize_stations,
@@ -42,6 +44,12 @@ from ..analysis.tasks import (
 )
 from ..analysis.timeline import Timeline, build_timeline
 from ..analysis.tracks import OrbitTracks, build_member_track
+from ..analysis.value import (
+    Totals,
+    ValueSettings,
+    summarize_member_value,
+    total_metrics,
+)
 from ..generation.schemas import TimeGenerator
 from ..utils.serialization import (
     concat,
@@ -83,6 +91,18 @@ class Links(NamedTuple):
 
     downlinks: gpd.GeoDataFrame
     crosslinks: Optional[gpd.GeoDataFrame]
+
+
+def parse_latencies(data: str = '{"features": []}') -> gpd.GeoDataFrame:
+    """
+    Deserializes the latencies of observations (by default, of none).
+    """
+    return from_geojson(
+        data,
+        datetimes=["observed", "downlinked"],
+        timedeltas=["latency"],
+        columns=LATENCY_COLUMNS,
+    )
 
 
 def collect_links(  # pylint: disable=too-many-arguments
@@ -165,6 +185,137 @@ def _collect_links_cached(  # pylint: disable=too-many-arguments
             None if crosslinks is None else Crosslinks.model_validate_json(crosslinks)
         ),
     )
+
+
+def get_deliveries(latencies: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
+    """
+    Gets the latencies of observations with the times their data are available
+    (`downlinked`): after any processing on the ground.
+    """
+    return latencies.assign(downlinked=latencies["observed"] + latencies["latency"])
+
+
+def leave_out(
+    member: ValuedMember,
+    observations: gpd.GeoDataFrame,
+    links: Links,
+    latencies: gpd.GeoDataFrame,
+    compute: Callable[[gpd.GeoDataFrame, Links], gpd.GeoDataFrame],
+) -> gpd.GeoDataFrame:
+    """
+    Gets the latencies of observations without a member of the design.
+
+    Args:
+        member (ValuedMember): The member.
+        observations (geopandas.GeoDataFrame): The observations (each with an
+            identifier, `row`).
+        links (Links): The links of every member.
+        latencies (geopandas.GeoDataFrame): The latencies of the observations
+            with every member (with their `row`).
+        compute (Callable): Computes the latencies of observations with links.
+
+    Returns:
+        geopandas.GeoDataFrame: The latencies.
+    """
+    downlinks, crosslinks = links
+    if member.satellites:
+        if crosslinks is None:
+            return latencies[~latencies["satellite"].isin(member.satellites)]
+        # (its satellites no longer carry the data of others)
+        return compute(
+            observations[~observations["satellite"].isin(member.satellites)],
+            Links(
+                downlinks[~downlinks["satellite"].isin(member.satellites)],
+                crosslinks[
+                    ~crosslinks["satellite"].isin(member.satellites)
+                    & ~crosslinks["crosslink_satellite"].isin(member.satellites)
+                ],
+            ),
+        )
+
+    def through(frame: gpd.GeoDataFrame) -> pd.Series:
+        if member.kind == MemberKind.relay:
+            # (latencies of no observations name no relays)
+            return (
+                frame["relay"] == member.name
+                if "relay" in frame
+                else pd.Series(False, index=frame.index)
+            )
+        # (a relay may have a ground station of the same name)
+        stations = frame["ground_station"] == member.name
+        return stations & frame["relay"].isna() if "relay" in frame else stations
+
+    # the data downlinked through others stay as they are, as each observation
+    # has its earliest downlink
+    changed = through(latencies)
+    if not changed.any():
+        return latencies
+    return concat(
+        [
+            latencies[~changed],
+            compute(
+                observations[observations["row"].isin(latencies.loc[changed, "row"])],
+                Links(downlinks[~through(downlinks)], crosslinks),
+            ),
+        ]
+    )
+
+
+def total_latency(  # pylint: disable=too-many-arguments
+    observations: gpd.GeoDataFrame,
+    links: Links,
+    latencies: gpd.GeoDataFrame,
+    points: gpd.GeoDataFrame,
+    start: datetime,
+    end: datetime,
+    settings: ValueSettings,
+    compute: Callable[[gpd.GeoDataFrame, Links], gpd.GeoDataFrame],
+) -> List[Totals]:
+    """
+    Adds up the latency of points with every member and without each.
+
+    Args:
+        observations (geopandas.GeoDataFrame): The observations (each with an
+            identifier, `row`).
+        links (Links): The links of every member.
+        latencies (geopandas.GeoDataFrame): The latencies of the observations
+            with every member (with their `row`).
+        points (geopandas.GeoDataFrame): The points.
+        start (datetime.datetime): The start of the analysis period.
+        end (datetime.datetime): The end of the analysis period.
+        settings (ValueSettings): The settings.
+        compute (Callable): Computes the latencies of observations with links.
+
+    Returns:
+        List[Dict[str, List[float]]]: The totals with every member, then those
+            without each (in order).
+    """
+
+    def total(subset: gpd.GeoDataFrame) -> Totals:
+        subset = parse_latencies() if subset.empty else subset
+        reduced = reduce_latencies(subset, targets=points).reset_index(drop=True)
+        latency = seconds(reduced["latency"])
+        if settings.event_response is not None:
+            reduced = compute_delivery_response(
+                get_deliveries(subset),
+                reduced,
+                start,
+                end,
+                settings.event_response.deadline,
+            )
+        return total_metrics(
+            reduced,
+            {"downlinked": np.isfinite(latency).astype(float), "latency": latency},
+            settings,
+        )
+
+    return [
+        total(latencies),
+        *(
+            total(leave_out(member, observations, links, latencies, compute))
+            for member in settings.members
+        ),
+    ]
 
 
 def count_routes(latencies: pd.DataFrame) -> dict:
@@ -250,11 +401,12 @@ def collect_latencies_task(  # pylint: disable=too-many-arguments,too-many-local
     crosslinks: Optional[str] = None,
     onboard_processing: float = 0,
     processing: float = 0,
-) -> dict:
+    value: Optional[dict] = None,
+) -> list:
     """
     Task to collect latencies of observations of a chunk of points by
     satellites: one, or, with crosslinks (as each may downlink the data of
-    any other), all of them.
+    any other) or to measure the value of members, all of them.
 
     Args:
         points (str): GeoJSON serialized points.
@@ -271,12 +423,16 @@ def collect_latencies_task(  # pylint: disable=too-many-arguments,too-many-local
             until its data are ready to send.
         processing (float): The time (seconds) from a downlink until the data
             are available.
+        value (Optional[dict]): JSON serialized `ValueSettings` to measure
+            the value of members, or `None`.
 
     Returns:
-        dict: Tagged (`lat`) GeoJSON serialized `latencies` of observations,
+        list: Tagged (`lat`) GeoJSON serialized `latencies` of observations,
             their `routes` (see `count_routes`), and (if included) GeoJSON
             serialized `contacts` with ground stations and `relay_contacts`,
-            and the JSON serialized timeline of `crosslinks`.
+            and the JSON serialized timeline of `crosslinks`; and, if
+            measured, tagged (`value`) totals with every member and without
+            each (see `total_latency`).
     """
     links = _collect_links_cached(
         tuple(satellites),
@@ -288,24 +444,31 @@ def collect_latencies_task(  # pylint: disable=too-many-arguments,too-many-local
     )
     members = deserialize_members(satellites)
     period = (datetime.fromisoformat(start), datetime.fromisoformat(end))
+    targets = from_geojson(points)
     observations = collect_observations(
-        from_geojson(points), members, *period, instrument_index=None
+        targets, members, *period, instrument_index=None
     )
+    observations["row"] = np.arange(len(observations))
     options = (
         Crosslinks()
         if crosslinks is None
         else Crosslinks.model_validate_json(crosslinks)
     )
-    latencies = compute_latencies(
-        observations,
-        links.downlinks,
-        during_contact=during_contact,
-        onboard_processing=timedelta(seconds=onboard_processing),
-        processing=timedelta(seconds=processing),
-        crosslinks=links.crosslinks,
-        crosslink_time=options.crosslink_time,
-        buffer_time=options.buffer_time,
-    )
+
+    def compute(subset: gpd.GeoDataFrame, linked: Links) -> gpd.GeoDataFrame:
+        return compute_latencies(
+            subset,
+            linked.downlinks,
+            during_contact=during_contact,
+            keep=["row"],
+            onboard_processing=timedelta(seconds=onboard_processing),
+            processing=timedelta(seconds=processing),
+            crosslinks=linked.crosslinks,
+            crosslink_time=options.crosslink_time,
+            buffer_time=options.buffer_time,
+        )
+
+    latencies = compute(observations, links)
     data = {
         "latencies": to_geojson(
             empty_frame(LATENCY_COLUMNS)
@@ -332,7 +495,19 @@ def collect_latencies_task(  # pylint: disable=too-many-arguments,too-many-local
                 names,
                 target_column="crosslink_satellite",
             ).model_dump_json()
-    return tag("lat", data)
+    results = [tag("lat", data)]
+    if value is not None:
+        totals = total_latency(
+            observations,
+            links,
+            latencies,
+            targets,
+            *period,
+            ValueSettings.model_validate(value),
+            compute,
+        )
+        results.append(tag("value", totals))
+    return results
 
 
 @app.task
@@ -402,11 +577,9 @@ def compute_latency(  # pylint: disable=too-many-arguments
     )
     if event_response is not None:
         deadline = event_response.deadline
-        # (data are delivered after any processing on the ground)
-        delivered = latencies.assign(
-            downlinked=latencies["observed"] + latencies["latency"]
+        reduced = compute_delivery_response(
+            get_deliveries(latencies), reduced, epoch, end, deadline
         )
-        reduced = compute_delivery_response(delivered, reduced, epoch, end, deadline)
         gridded = grid_response(reduced, gridded, cell_targets)
         summary.event_response = summarize_response(reduced, weighting, deadline)
     return {
@@ -445,6 +618,7 @@ def combine_latency_task(  # pylint: disable=too-many-arguments,too-many-locals
     weighting: str,
     event_response: Optional[dict] = None,
     relays: Optional[list] = None,
+    value: Optional[dict] = None,
 ) -> str:
     """
     Task to combine latencies of observations into latency statistics.
@@ -462,21 +636,15 @@ def combine_latency_task(  # pylint: disable=too-many-arguments,too-many-locals
         event_response (Optional[dict]): JSON serialized
             `EventResponseOptions`, or `None` to skip event response.
         relays (Optional[list]): List of JSON serialized :class:`tatc.schemas.Relay` objects.
+        value (Optional[dict]): JSON serialized `ValueSettings` of the totals
+            the parallel tasks give (tagged `value`), or `None` without them.
 
     Returns:
         str: JSON serialized `LatencyAnalysisResult`.
     """
     animation = combine_animation(results, start, colors)
     data = untag(results, "lat")
-    latencies = concat(
-        from_geojson(
-            d["latencies"],
-            datetimes=["observed", "downlinked"],
-            timedeltas=["latency"],
-            columns=LATENCY_COLUMNS,
-        )
-        for d in data
-    )
+    latencies = concat(parse_latencies(d["latencies"]) for d in data)
     contacts = concat(
         from_geojson(d["contacts"], datetimes=["start", "end"], columns=CONTACT_COLUMNS)
         for d in data
@@ -546,4 +714,8 @@ def combine_latency_task(  # pylint: disable=too-many-arguments,too-many-locals
     result.summary.routes = summarize_routes(
         [d["routes"] for d in data], bool(relays), result.crosslinks
     )
+    if value is not None:
+        result.summary.member_value = summarize_member_value(
+            untag(results, "value"), ValueSettings.model_validate(value)
+        )
     return to_response_json(result)

@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends
 from ..analysis.endpoints import (
     add_result_routes,
     chunk,
+    dump_value_settings,
     enqueue_analysis,
     serialize_members,
 )
@@ -65,6 +66,7 @@ def enqueue_coincidence_analysis(
                     if request.sample_size is None
                     else request.sample_size.max_sample_size
                 ),
+                value=dump_value_settings(request),
             )
             for points_chunk in chunk(points)
         ],

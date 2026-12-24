@@ -565,6 +565,9 @@ export function setupAnalysis() {
   $("#event-response-enabled").change(function() {
     $("#event-response-options").toggle($(this).is(":checked"));
   });
+  $("#member-value-enabled").change(function() {
+    $("#member-value-options").toggle($(this).is(":checked"));
+  });
   $("#analysis-run").click(runSelectedAnalysis);
   $("#analysis-data").click(showAnalysisData);
   $("#coverage-mode, #coincidence-mode, #latency-mode").change(function() {

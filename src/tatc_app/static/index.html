@@ -513,6 +513,28 @@
               </div>
             </div>
 
+            <!-- Coverage, coincidence, and latency: value of each member -->
+            <div class="analysis-panel" data-analysis="coverage coincidence latency">
+              <div class="form-group">
+                <div class="form-check">
+                  <input type="checkbox" class="form-check-input" id="member-value-enabled">
+                  <label for="member-value-enabled" class="form-check-label" title="How the results change without each member of the design, one at a time">Value of each member</label>
+                </div>
+              </div>
+              <div id="member-value-options" style="display:none">
+                <div class="form-group row">
+                  <label for="member-value-satellites" class="col-sm-5 col-form-label">Leave out</label>
+                  <div class="col-sm-7">
+                    <select class="form-control" id="member-value-satellites">
+                      <option value="members">Each satellite</option>
+                      <option value="systems">Each satellite or constellation</option>
+                    </select>
+                  </div>
+                </div>
+                <p class="small text-muted">Leaves out each member in turn and measures what the rest achieve<span class="analysis-panel" data-analysis="latency">, including without each ground station and relay. With crosslinks among many satellites this takes much longer: leave out whole constellations instead</span>.</p>
+              </div>
+            </div>
+
             <!-- Access -->
             <div class="analysis-panel" data-analysis="access">
               <div class="form-group fill-list">

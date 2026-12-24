@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends
 from ..analysis.endpoints import (
     add_result_routes,
     chunk,
+    dump_value_settings,
     enqueue_analysis,
     serialize_members,
 )
@@ -45,8 +46,9 @@ def enqueue_latency_analysis(
 ):
     """
     Endpoint to enqueue a task to perform latency analysis, in parallel by
-    member satellite and chunk of points (or, with crosslinks, by chunk of
-    points, as any satellite may downlink the data of another).
+    member satellite and chunk of points (or by chunk of points with crosslinks,
+    as any satellite may downlink the data of another, or to measure the value
+    of members, by the statistics of points).
 
     Args:
         request (LatencyAnalysisRequest): User request.
@@ -62,7 +64,9 @@ def enqueue_latency_analysis(
     relays = [relay.model_dump_json() for relay in request.relays]
     crosslinks = request.get_crosslinks()
     serialized = serialize_members(members)
-    groups = [[member] for member in serialized] if crosslinks is None else [serialized]
+    value = dump_value_settings(request)
+    together = crosslinks is not None or value is not None
+    groups = [serialized] if together else [[member] for member in serialized]
     chunks = [to_geojson(points_chunk) for points_chunk in chunk(points)]
     display = request.get_display().model_dump(mode="json")
     return enqueue_analysis(
@@ -81,6 +85,7 @@ def enqueue_latency_analysis(
                 crosslinks=None if crosslinks is None else crosslinks.model_dump_json(),
                 onboard_processing=request.onboard_processing.total_seconds(),
                 processing=request.processing.total_seconds(),
+                value=value,
             )
             for group in groups
             for i, points_chunk in enumerate(chunks)
@@ -106,6 +111,7 @@ def enqueue_latency_analysis(
                 else request.event_response.model_dump(mode="json")
             ),
             relays=relays,
+            value=value,
         ),
         slot,
     )

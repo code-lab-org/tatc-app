@@ -90,6 +90,23 @@ but not toward the response times.
 
 .. autopydantic_model:: tatc_app.analysis.summary.EventResponseSummary
 
+A coverage, coincidence, or latency analysis may also measure the value of each
+member of the design (``member_value`` of its request): the metrics of its
+summary with every member, and without each, one at a time. Members are the
+satellites (or the satellites and constellations of the request) and, in a
+latency analysis, also the ground stations and relays. The metrics are the same
+as those of an analysis of the design without the member. Members that can
+stand in for each other each show little value, even if losing both costs much.
+To value a candidate for a design, add it: its value is what the design gains.
+
+.. autopydantic_model:: tatc_app.analysis.schemas.MemberValueOptions
+
+.. autopydantic_model:: tatc_app.analysis.summary.MemberValueSummary
+
+.. autopydantic_model:: tatc_app.analysis.summary.MemberValue
+
+.. autopydantic_model:: tatc_app.analysis.summary.ValueMetrics
+
 Coincident Observations
 ^^^^^^^^^^^^^^^^^^^^^^^
 

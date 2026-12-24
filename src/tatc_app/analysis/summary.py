@@ -238,6 +238,78 @@ class EventResponseSummary(BaseModel):
     )
 
 
+class MemberKind(str, Enum):
+    """
+    What a member of a design is.
+    """
+
+    satellite = "satellite"
+    constellation = "constellation"
+    ground_station = "ground_station"
+    relay = "relay"
+
+
+class ValueMetrics(BaseModel):
+    """
+    Metrics of a region, by which to measure the value of members: those of its
+    summary that the analysis gives (weighted over points alike), or `null`
+    if no point has a value.
+    """
+
+    observed: Optional[float] = Field(
+        None, description="Share of points observed (or with a coincidence)."
+    )
+    revisited: Optional[float] = Field(
+        None, description="Share of points observed at least twice."
+    )
+    revisit: Optional[float] = Field(
+        None, description="Mean revisit time (seconds) of those points."
+    )
+    downlinked: Optional[float] = Field(
+        None, description="Share of points with an observation downlinked."
+    )
+    latency: Optional[float] = Field(
+        None, description="Mean latency (seconds) of those points."
+    )
+    responded: Optional[float] = Field(
+        None, description="Share of events answered, if assessed."
+    )
+    response: Optional[float] = Field(
+        None, description="Mean response time (seconds) of points, if assessed."
+    )
+    within_deadline: Optional[float] = Field(
+        None, description="Share of events answered within the deadline, if any."
+    )
+
+
+class MemberValue(BaseModel):
+    """
+    The value of a member of a design: what the metrics are without it.
+    """
+
+    name: str = Field(..., description="Name of the member.")
+    kind: MemberKind = Field(..., description="What the member is.")
+    satellites: Optional[int] = Field(
+        None, description="Number of satellites, of a satellite or constellation."
+    )
+    without: ValueMetrics = Field(
+        ..., description="Metrics of the design without the member."
+    )
+
+
+class MemberValueSummary(BaseModel):
+    """
+    The value of each member of a design. Mean times are over the points that
+    have a value, which are fewer without some members, so compare them
+    together with the shares of points.
+    """
+
+    design: ValueMetrics = Field(..., description="Metrics with every member.")
+    members: List[MemberValue] = Field(
+        ..., description="Value of each member, in the order of the design."
+    )
+
+
 class CoverageSummary(BaseModel):
     """
     Summary of coverage over the points of a region.
@@ -277,6 +349,9 @@ class CoverageSummary(BaseModel):
         None,
         description="Summary of the response to events, from their onset to "
         "the next observation, if assessed.",
+    )
+    member_value: Optional[MemberValueSummary] = Field(
+        None, description="Value of each member of the design, if measured."
     )
 
 
@@ -382,6 +457,9 @@ class LatencySummary(BaseModel):
         None,
         description="Summary of the response to events, from their onset to "
         "the delivery of an observation, if assessed.",
+    )
+    member_value: Optional[MemberValueSummary] = Field(
+        None, description="Value of each member of the design, if measured."
     )
 
 

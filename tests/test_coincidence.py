@@ -19,7 +19,10 @@ from tatc_app.coincidence.schemas import (
     CoincidenceAnalysisRequest,
     CoincidenceAnalysisResult,
 )
-from tatc_app.coincidence.tasks import collect_coincident_observations
+from tatc_app.coincidence.tasks import (
+    aggregate_coincident,
+    collect_fine_observations,
+)
 from tatc_app.coverage.schemas import SufficiencyOptions
 from tatc_app.generation.schemas import CellGenerator, PointGenerator
 from tatc_app.utils.serialization import from_geojson
@@ -34,6 +37,13 @@ HOUR = timedelta(hours=1)
 def names(listed: str) -> list:
     """Gets the names of a comma-separated list."""
     return [name.strip() for name in listed.split(",")]
+
+
+def collect_coincident_observations(points, members, start, end, **options):
+    """Collects the aggregated coincident observations of points."""
+    return aggregate_coincident(
+        collect_fine_observations(points, members, start, end), **options
+    )
 
 
 class CoincidenceTestCase(TatcTestCase):

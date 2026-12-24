@@ -98,6 +98,8 @@ def test_run_again_restores_coverage_inputs(page):
     set_checked(page, "#event-response-enabled")
     page.select_option("#event-response-deadline-unit", "60")
     set_value(page, "#event-response-deadline", 45)
+    set_checked(page, "#member-value-enabled")
+    page.select_option("#member-value-satellites", "systems")
     assert run_analysis(page) == ""
     name = save_run(page)
     # change the inputs, then run the saved run again
@@ -105,6 +107,8 @@ def test_run_again_restores_coverage_inputs(page):
     set_checked(page, "#sample-size-enabled", False)
     page.select_option("#event-response-deadline-unit", "3600")
     set_checked(page, "#event-response-enabled", False)
+    page.select_option("#member-value-satellites", "members")
+    set_checked(page, "#member-value-enabled", False)
     set_value(page, "#analysis-duration", 0.5)
     run_saved_run_again(page, name)
     assert page.is_checked("#sufficiency-enabled")
@@ -115,6 +119,8 @@ def test_run_again_restores_coverage_inputs(page):
     assert page.is_checked("#event-response-enabled")
     assert page.input_value("#event-response-deadline-unit") == "60"
     assert page.input_value("#event-response-deadline") == "45"
+    assert page.is_checked("#member-value-enabled")
+    assert page.input_value("#member-value-satellites") == "systems"
     assert page.input_value("#analysis-duration") == "0.25"
 
 

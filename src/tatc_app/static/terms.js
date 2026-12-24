@@ -26,6 +26,7 @@ export const RESPONSE_TERMS = {
 export const COVERAGE_TERMS = {
   coverage: {
     observed: "Region observed",
+    revisited: "Observed twice or more",
     twice: "observed at least twice",
     neverTwice: "no point is observed twice",
     revisit: "Mean revisit time",
@@ -51,6 +52,7 @@ export const COVERAGE_TERMS = {
   },
   coincidence: {
     observed: "Region with coincidences",
+    revisited: "With two or more",
     twice: "with at least two",
     neverTwice: "no point has two coincidences",
     revisit: "Mean time between coincidences",

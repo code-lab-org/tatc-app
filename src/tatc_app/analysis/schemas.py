@@ -5,6 +5,7 @@ Shared schemas of analysis requests and results.
 """
 
 from datetime import timedelta
+from enum import Enum
 from typing import Annotated, Dict, List, Optional, Sequence, Tuple, TypeVar, Union
 
 import pandas as pd
@@ -23,6 +24,7 @@ from .. import limits
 from ..generation.schemas import Cell, CellGenerator, PointGenerator, TimeGenerator
 from ..satellites import SpaceSystemInput, check_unique_names, generate_members
 from ..utils.schemas import CamelModel
+from .summary import MemberKind
 from .tracks import OrbitTracks
 
 # default duration and step, and maximum number of steps, of the display
@@ -257,6 +259,42 @@ class EventResponseOptions(CamelModel):
         return value
 
 
+class ValuedSatellites(str, Enum):
+    """
+    The satellites whose value is measured together.
+    """
+
+    # each member satellite
+    members = "members"
+    # each satellite or constellation of the request
+    systems = "systems"
+
+
+class MemberValueOptions(CamelModel):
+    """
+    Options to measure the value of each member of a design: how the summary of
+    the analysis changes without it.
+    """
+
+    satellites: ValuedSatellites = Field(
+        ValuedSatellites.members,
+        description="Leave out each member satellite in turn (`members`), or each "
+        "satellite or constellation of the request (`systems`). A latency "
+        "analysis also leaves out each ground station and relay.",
+    )
+
+
+class ValuedMember(BaseModel):
+    """
+    A member of a design whose value is measured by leaving it out.
+    """
+
+    name: str
+    kind: MemberKind
+    # the names of its satellites, of a satellite or constellation
+    satellites: List[str] = []
+
+
 class PointsCellsAnalysisRequest(AnalysisRequest):
     """
     Base class for requests to analyze observations of points, aggregated
@@ -268,6 +306,11 @@ class PointsCellsAnalysisRequest(AnalysisRequest):
     )
     cells: Union[List[Cell], CellGenerator] = Field(
         ..., description="Cells from which to aggregate observations."
+    )
+    member_value: Optional[MemberValueOptions] = Field(
+        None,
+        description="Options to also measure the value of each member of the design "
+        "(`null` to skip it).",
     )
 
     @model_validator(mode="after")
@@ -285,6 +328,53 @@ class PointsCellsAnalysisRequest(AnalysisRequest):
                     f"Too many {kind}: {len(items):,} listed (at most {limit:,})."
                 )
         return self
+
+    @model_validator(mode="after")
+    def validate_member_value(self) -> "PointsCellsAnalysisRequest":
+        """
+        Validates the number of members whose value is measured.
+        """
+        count = len(self.get_valued_members())
+        if count > limits.MAX_VALUED_MEMBERS:
+            raise ValueError(
+                f"Too many members to measure the value of each: {count:,} (at "
+                f"most {limits.MAX_VALUED_MEMBERS:,}). Measure the value of "
+                "constellations rather than of each satellite."
+            )
+        return self
+
+    def get_valued_members(self) -> List[ValuedMember]:
+        """
+        Gets the members of the design whose value to measure.
+
+        Returns:
+            List[ValuedMember]: The satellites (or constellations), none if not
+                requested.
+        """
+        if self.member_value is None:
+            return []
+        names = [member.name for member in self.get_members()]
+        if self.member_value.satellites == ValuedSatellites.members:
+            return [
+                ValuedMember(name=name, kind=MemberKind.satellite, satellites=[name])
+                for name in names
+            ]
+        systems = self.get_member_systems()
+        groups: Dict[int, List[str]] = {}
+        for name in names:
+            groups.setdefault(systems[name], []).append(name)
+        return [
+            ValuedMember(
+                name=self.satellites[i].name,
+                kind=(
+                    MemberKind.satellite
+                    if self.satellites[i].type == "satellite"
+                    else MemberKind.constellation
+                ),
+                satellites=group,
+            )
+            for i, group in groups.items()
+        ]
 
 
 class AnimatedResult(BaseModel):

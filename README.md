@@ -46,6 +46,10 @@ the time from an event, equally likely to begin at any time of the analysis
 period, to the next observation (or coincidence) of its place, or to the
 delivery of an observation, and the share of events answered by a deadline.
 
+They also optionally measure the value of each member of the design: how their
+results change without each satellite (or constellation) and, for latency,
+without each ground station and relay.
+
 Coverage and latency results also summarize the region: the share of it
 observed (or downlinked), distributions of revisit (or latency) times, and the
 share observed over time, weighting points by the area each represents.
@@ -217,6 +221,9 @@ deployment stays responsive. Set these limits for the server:
  * `TATC_MAX_LINKED_SATELLITES`: maximum number of satellites of a latency
    analysis with crosslinks, whose pairs grow with its square, and of its
    relay satellites (default: `100` each)
+ * `TATC_MAX_VALUED_MEMBERS`: maximum number of members of a design
+   (satellites or constellations, ground stations, and relays) whose value an
+   analysis measures (default: `100`)
  * `TATC_MAX_ACTIVE_ANALYSES`: maximum number of analyses (including orbit
    and ground tracks) each user may have
    running at once (default: `3`; `0` for no limit). Further analyses are
