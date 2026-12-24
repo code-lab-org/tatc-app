@@ -45,6 +45,13 @@ export const COVERAGE_TERMS = {
     curveSubtitle: "Within a swath at least once",
     curveColumn: "Observed"
   },
+  // (the curve of the data stored onboard in a data flow)
+  storage: {
+    curveTitle: "Data stored onboard",
+    curveSubtitle: "All satellites",
+    curveColumn: "Stored",
+    tooltip: "stored at"
+  },
   regionCommon: {
     curveTitle: "Share of the region's area observed in common so far",
     curveSubtitle: "Within coincident swaths of two satellites at least once",

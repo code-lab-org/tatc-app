@@ -124,6 +124,44 @@ def test_member_value(page, analysis):
     assert len(lines) == len(rows)
 
 
+def test_data_volumes(page):
+    add_sites_and_satellite(page)
+    open_analysis_tab(page, "latency")
+    set_checked(page, "#data-flow-enabled")
+    set_value(page, "#data-flow-step", 0)
+    assert "time step" in analysis_error(page)
+    set_value(page, "#data-flow-step", 60)
+    # the satellites have no data rate
+    page.click("#analysis-run")
+    page.wait_for_selector("#analysis-error")
+    assert "data rate and a downlink rate" in page.inner_text("#analysis-error")
+    page.evaluate("""() => _.forEach(tatc.design.satellites, item => {
+        item.system.communications = {
+            generation: {rate: 20e6},
+            transmitters: [
+                {type: "radio", link: "downlink", band: "X", max_data_rate: 100e6}
+            ]
+        };
+        item.system.resources = {storage: 40e9};
+    })""")
+    page.evaluate("""() => _.forEach(tatc.design.stations, station => {
+        station.communications = {antennas: 1};
+    })""")
+    set_checked(page, "#member-value-enabled")
+    assert run_analysis(page) == ""
+    summary = show_results(page)["summary"]
+    for text in (
+        "Data volumes",
+        "Data stored onboard",
+        "Data delivered",
+        "Antenna time used",
+        # 20 Mbit/s for 6 h, of 2 satellites with 5 GB of storage each
+        "54 GB",
+        "5 GB",
+    ):
+        assert text in summary
+
+
 def test_failed_polls_are_retried(page):
     failures = {"left": 2}
 

@@ -13,10 +13,14 @@ from datetime import date
 from pydantic import BaseModel, Field
 from tatc.catalog import GroundNetwork, SatelliteSystem, list_systems
 from tatc.schemas import Relay
+from tatc.schemas.communication import StationCommunications
 
 RELAY_NETWORKS = ("nasa_space_network",)
 """Networks whose terminals receive data through relay satellites, rather than
 from the satellites that observe (see `list_relays`)."""
+
+RELAY_SERVICE = "single_access"
+"""Service of relays whose antennas carry the data of missions."""
 
 GROUP_NAMES = {
     "all": "All",
@@ -46,6 +50,9 @@ class CatalogStation(BaseModel):
     )
     bands: list[str] = Field(
         [], description="Bands of its receivers (empty if not cataloged)."
+    )
+    communications: StationCommunications | None = Field(
+        None, description="Its antennas and receivers, if cataloged."
     )
 
 
@@ -126,6 +133,7 @@ def _get_stations(
                     if getattr(receiver, "band", None)
                 )
             ),
+            communications=station.communications,
         )
         for station in network.build(members=[i for i in names if i in grouped])
     ]
@@ -176,7 +184,8 @@ class CatalogRelay(BaseModel):
     relay: Relay = Field(
         ...,
         description="The relay for a latency analysis: its satellites in service "
-        + "(neither retired nor in storage), always in contact with the ground.",
+        + "(neither retired nor in storage), always in contact with the ground, "
+        + "and the antennas and receivers of its single access service, if any.",
     )
 
 
@@ -188,7 +197,10 @@ def _list_relays() -> tuple[CatalogRelay, ...]:
             name=system.name,
             operator=system.operator,
             selection=system.selection,
-            relay=system.build_relay(name=system.id.upper()),
+            relay=system.build_relay(
+                name=system.id.upper(),
+                service=RELAY_SERVICE if RELAY_SERVICE in system.services else None,
+            ),
         )
         for system in list_systems()
         if isinstance(system, SatelliteSystem) and system.role == "relaying"

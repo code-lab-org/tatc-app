@@ -120,6 +120,75 @@ def test_station_catalog(page):
     assert all(station["name"] in summary for station in added)
 
 
+def test_data_of_satellites_and_antennas(page):
+    system = "() => tatc.design.satellites[0].system"
+
+    def field(label):
+        return page.locator("#data-fields").get_by_label(label)
+
+    def fill(label, value):
+        field(label).fill(value)
+        field(label).dispatch_event("change")
+
+    def commit():
+        close_dialog(page, "#satellite-dialog")
+        wait_for_requests(page)
+        assert page.evaluate("() => tatc.design.satellites[0].validation.status") == (
+            "valid"
+        )
+        return page.evaluate(system)
+
+    def reopen():
+        page.click("#satellite-edit")
+        wait_for_dialog(page, "#satellite-dialog")
+        page.click("#satellite-data-tab")
+        page.wait_for_selector("#satellite-data.active")
+
+    page.click("#nav-design-tab")
+    page.click("#satellites .list-group-item")
+    reopen()
+    assert field("Downlink band").count() == 0
+    fill("Data rate", "20")
+    fill("Duty cycle", "50")
+    fill("Storage", "100")
+    fill("Downlink rate", "150")
+    field("Downlink band").select_option(label="Ka-band")
+    fill("Rate to relays", "25")
+    fill("Downlink rate", "-1")
+    assert "must be positive" in page.inner_text("#data-fields")
+    fill("Downlink rate", "300")
+    edited = commit()
+    radio = {"type": "radio", "band": "Ka"}
+    assert edited["communications"] == {
+        "generation": {"rate": 20e6, "duty_cycle": 0.5},
+        "transmitters": [
+            {**radio, "link": "downlink", "max_data_rate": 300e6},
+            {**radio, "link": "crosslink", "max_data_rate": 25e6},
+        ],
+    }
+    assert edited["resources"] == {"storage": 800e9}
+    # blank inputs remove them
+    reopen()
+    assert field("Downlink rate").input_value() == "300"
+    fill("Rate to relays", "")
+    fill("Storage", "")
+    edited = commit()
+    assert len(edited["communications"]["transmitters"]) == 1
+    assert edited["resources"] == {}
+    # the antennas of a station, without a limit if blank
+    open_analysis_tab(page, "latency")
+    page.click("#stations .list-group-item")
+    station = "() => tatc.design.stations[0].communications"
+    for value, expected in (("2", {"antennas": 2}), ("", None)):
+        page.click("#station-edit")
+        wait_for_dialog(page, "#station-dialog")
+        antennas = page.locator("#station-fields").get_by_label("Antennas")
+        antennas.fill(value)
+        antennas.dispatch_event("change")
+        close_dialog(page, "#station-dialog")
+        assert page.evaluate(station) == expected
+
+
 def test_relays_and_crosslinks(page):
     open_analysis_tab(page, "latency")
     relays = "() => tatc.design.relays"

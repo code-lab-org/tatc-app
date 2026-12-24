@@ -157,6 +157,26 @@ def test_run_again_restores_latency_inputs(page):
         assert float(page.input_value(selector)) == value
 
 
+def test_run_again_restores_data_volumes(page):
+    open_analysis_tab(page, "latency")
+    page.evaluate("""() => {
+        tatc.design.satellites[0].system.communications = {generation: {rate: 1e6}};
+        tatc.design.satellites[0].system.resources = {downlink_rate: 1e8};
+    }""")
+    set_checked(page, "#data-flow-enabled")
+    set_value(page, "#data-flow-step", 45)
+    set_checked(page, "#crosslinks-enabled")
+    assert "crosslinks" in analysis_error(page)
+    set_checked(page, "#crosslinks-enabled", False)
+    assert run_analysis(page) == ""
+    name = save_run(page)
+    set_value(page, "#data-flow-step", 30)
+    set_checked(page, "#data-flow-enabled", False)
+    run_saved_run_again(page, name)
+    assert page.is_checked("#data-flow-enabled")
+    assert page.input_value("#data-flow-step") == "45"
+
+
 def test_run_again_restores_swath_inputs(page):
     add_sites_and_satellite(page)
     open_analysis_tab(page, "swaths")

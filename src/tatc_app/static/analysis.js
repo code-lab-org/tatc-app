@@ -562,6 +562,9 @@ export function setupAnalysis() {
   $("#crosslinks-enabled").change(function() {
     $("#crosslinks-options").toggle($(this).is(":checked"));
   });
+  $("#data-flow-enabled").change(function() {
+    $("#data-flow-options").toggle($(this).is(":checked"));
+  });
   $("#event-response-enabled").change(function() {
     $("#event-response-options").toggle($(this).is(":checked"));
   });

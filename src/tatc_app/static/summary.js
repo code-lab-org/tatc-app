@@ -5,7 +5,7 @@
 // times), each with a table of its data.
 // Charts are plain SVG, styled by the `summary-` classes of styles.css.
 
-import { durationUnit, formatDuration, formatKilometers, formatShare, formatValue } from "./index.js";
+import { durationUnit, formatDuration, formatKilometers, formatShare, formatValue, formatVolume } from "./index.js";
 import { COVERAGE_TERMS, RESPONSE_TERMS } from "./terms.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -94,16 +94,16 @@ function axisTicks(max, unit, x) {
   }), function(v) { return { x: x(v * unit.seconds), label: formatValue(v) }; });
 }
 
-// Draws the gridlines and y-axis labels (shares, 0 to `yMax`), and the x-axis
-// labels at `xTicks` (values with positions).
-function drawAxes(svg, yMax, yTicks, xTicks, xTitle) {
+// Draws the gridlines and y-axis labels (0 to `yMax`, as shares, or by
+// `format`), and the x-axis labels at `xTicks` (values with positions).
+function drawAxes(svg, yMax, yTicks, xTicks, xTitle, format) {
   const axes = svgElement("g", { class: "summary-axes" });
   _.forEach(yTicks, function(tick) {
     const y = CHART.top + PLOT.height * (1 - tick / yMax);
     axes.appendChild(svgElement("line", {
       x1: CHART.left, x2: CHART.left + PLOT.width, y1: y, y2: y, class: "summary-grid"
     }));
-    axes.appendChild(svgText(formatValue(100 * tick) + "%", {
+    axes.appendChild(svgText(format ? format(tick) : formatShare(tick), {
       x: CHART.left - 6, y: y + 4, "text-anchor": "end", class: "summary-tick"
     }));
   });
@@ -152,13 +152,17 @@ function addPlotOverlay(chart, label, step, show, hide) {
 // --- Charts ---
 
 // Line (and area) chart of the share of the region observed over time, with
-// a crosshair and tooltip that snap to the nearest sample.
-export function coverageChart(curve, terms) {
+// a crosshair and tooltip that snap to the nearest sample. For a curve of other
+// values (as its `shares`), `options` give their maximum (`max`) and `format`.
+export function coverageChart(curve, terms, options) {
   terms = terms || COVERAGE_TERMS.coverage;
+  const format = (options && options.format) || formatShare;
+  const yTicks = options ? niceTicks(options.max) : [0, 0.25, 0.5, 0.75, 1];
+  const yMax = _.last(yTicks);
   const duration = _.last(curve.times) || 1;
   const unit = durationUnit(duration);
   const rows = _.map(_.range(0, curve.times.length, Math.max(1, Math.floor(curve.times.length / 20))), function(i) {
-    return [formatValue(curve.times[i] / unit.seconds), formatShare(curve.shares[i])];
+    return [formatValue(curve.times[i] / unit.seconds), format(curve.shares[i])];
   });
   const chart = chartCard(
     terms.curveTitle,
@@ -166,10 +170,9 @@ export function coverageChart(curve, terms) {
     { columns: ["Time (" + unit.label + ")", terms.curveColumn], rows: rows }
   );
   const x = function(t) { return CHART.left + PLOT.width * t / duration; };
-  const y = function(share) { return CHART.top + PLOT.height * (1 - share); };
-  const yTicks = [0, 0.25, 0.5, 0.75, 1];
+  const y = function(share) { return CHART.top + PLOT.height * (1 - share / yMax); };
   const xTicks = axisTicks(duration, unit, x);
-  drawAxes(chart.svg, 1, yTicks, xTicks, "Time since start (" + unit.label + ")");
+  drawAxes(chart.svg, yMax, yTicks, xTicks, "Time since start (" + unit.label + ")", format);
 
   const points = _.map(curve.times, function(t, i) { return [x(t), y(curve.shares[i])]; });
   const line = _.map(points, function(p, i) { return (i ? "L" : "M") + p[0].toFixed(1) + "," + p[1].toFixed(1); }).join("");
@@ -179,7 +182,7 @@ export function coverageChart(curve, terms) {
   chart.svg.appendChild(svgElement("path", { d: line, class: "summary-line" }));
   // direct label of the final value at the end of the line
   const end = _.last(points);
-  chart.svg.appendChild(svgText(formatShare(_.last(curve.shares)), {
+  chart.svg.appendChild(svgText(format(_.last(curve.shares)), {
     x: end[0] + 6, y: end[1] + 4, class: "summary-end-label"
   }));
 
@@ -190,7 +193,7 @@ export function coverageChart(curve, terms) {
   chart.svg.appendChild(crosshair);
   chart.svg.appendChild(marker);
   const samples = Math.max(1, points.length - 1);
-  addPlotOverlay(chart, "Share observed over time (use the arrow keys)", 1 / samples, function(fraction) {
+  addPlotOverlay(chart, terms.curveTitle + " over time (use the arrow keys)", 1 / samples, function(fraction) {
     const i = Math.min(Math.round(fraction * samples), points.length - 1);
     const p = points[i];
     crosshair.setAttribute("x1", p[0]);
@@ -199,8 +202,8 @@ export function coverageChart(curve, terms) {
     marker.setAttribute("cx", p[0]);
     marker.setAttribute("cy", p[1]);
     marker.setAttribute("visibility", "visible");
-    showTooltip(chart, p[0], p[1], formatShare(curve.shares[i]),
-      "observed by " + formatDuration(curve.times[i], unit));
+    showTooltip(chart, p[0], p[1], format(curve.shares[i]),
+      (terms.tooltip || "observed by") + " " + formatDuration(curve.times[i], unit));
   }, function() {
     crosshair.setAttribute("visibility", "hidden");
     marker.setAttribute("visibility", "hidden");
@@ -631,6 +634,18 @@ function renderSufficiencySummary(container, sufficiency) {
   }
 }
 
+// Renders a table (of texts) in a container that scrolls if long.
+function appendTable(container, header, rows) {
+  $("<div>").addClass("summary-stations").appendTo(container).append(
+    $("<table>").addClass("table table-sm small mb-0").append(
+      $("<thead>").append($("<tr>").append(_.map(header, function(text) { return $("<th>").text(text); }))),
+      $("<tbody>").append(_.map(rows, function(row) {
+        return $("<tr>").append(_.map(row, function(text) { return $("<td>").text(text); }));
+      }))
+    )
+  );
+}
+
 // Renders a table of the contacts with each ground station (`stations` of a
 // latency summary) in a container, from the longest time in contact.
 function renderStationContacts(container, stations, title, column) {
@@ -645,23 +660,18 @@ function renderStationContacts(container, stations, title, column) {
     return seconds === null || seconds === undefined ? "–" : formatDuration(seconds);
   };
   const header = [column, "Contacts", "Time in contact", "Mean duration", "Mean gap", "Longest gap"];
-  $("<div>").addClass("summary-stations").appendTo(container).append(
-    $("<table>").addClass("table table-sm small mb-0").append(
-      $("<thead>").append($("<tr>").append(_.map(header, function(text) { return $("<th>").text(text); }))),
-      $("<tbody>").append(_.map(_.orderBy(stations, "duration", "desc"), function(s) {
-        return $("<tr>").append(_.map([
-          s.name, s.contacts.toLocaleString(), duration(s.duration), duration(s.mean_duration),
-          duration(s.mean_gap), duration(s.longest_gap)
-        ], function(text) { return $("<td>").text(text); }));
-      }))
-    )
-  );
+  appendTable(container, header, _.map(_.orderBy(stations, "duration", "desc"), function(s) {
+    return [
+      s.name, s.contacts.toLocaleString(), duration(s.duration), duration(s.mean_duration),
+      duration(s.mean_gap), duration(s.longest_gap)
+    ];
+  }));
 }
 
 // The metrics of the value of members that results of a type give, by which
 // to compare a design with and without them: of each, its key in the results,
-// its label, and its kind (a share, of which more is better, or a duration, of
-// which less is). They are in the order to rank members by: any deadline first,
+// its label, and its kind (a share or volume, of which more is better, or a
+// duration, of which less is). They are in the order to rank members by: any deadline first,
 // then shares before the mean times, which depend on them.
 export function memberValueMetrics(value, type) {
   const terms = COVERAGE_TERMS[type] || COVERAGE_TERMS.coverage;
@@ -669,6 +679,7 @@ export function memberValueMetrics(value, type) {
   return _.filter([
     { key: "within_deadline", label: "Events answered by the deadline", kind: "share", shown: _.isNumber(value.design.within_deadline) },
     { key: "downlinked", label: "Region downlinked", kind: "share", shown: type == "latency" },
+    { key: "volume", label: "Data delivered", kind: "volume", shown: _.isNumber(value.design.volume) },
     { key: "observed", label: terms.observed, kind: "share", shown: type != "latency" },
     { key: "revisited", label: terms.revisited, kind: "share", shown: type != "latency" },
     { key: "responded", label: "Events answered", kind: "share", shown: response },
@@ -699,6 +710,9 @@ function formatChange(metric, design, without) {
     // (in percentage points, less than the precision shown being no change)
     return Math.abs(change) < 5e-5 ? "0" : sign + formatValue(100 * Math.abs(change)) + " pts";
   }
+  if (metric.kind == "volume") {
+    return Math.abs(change) < 5e-5 * design ? "0" : sign + formatVolume(Math.abs(change));
+  }
   return Math.abs(change) < 0.5 ? "0" : sign + formatDuration(Math.abs(change));
 }
 
@@ -724,6 +738,9 @@ function renderMemberValue(container, value, type) {
         return _.isNumber(design) ? Infinity : 0;
       }
       // (to about the precision shown)
+      if (metric.kind == "volume") {
+        return design > 0 ? _.round((design - without) / design, 4) : 0;
+      }
       return metric.kind == "share" ? _.round(design - without, 4) : _.round(without - design);
     };
   };
@@ -739,7 +756,8 @@ function renderMemberValue(container, value, type) {
       $("<tbody>").append(
         $("<tr>").addClass("font-weight-bold").append(cells(["Whole design", ""].concat(_.map(metrics, function(m) {
           const design = value.design[m.key];
-          return !_.isNumber(design) ? "–" : m.kind == "share" ? formatShare(design) : formatDuration(design);
+          const formats = { share: formatShare, volume: formatVolume, duration: formatDuration };
+          return _.isNumber(design) ? formats[m.kind](design) : "–";
         })))),
         _.map(members, function(member) {
           const kind = MEMBER_KINDS[member.kind] +
@@ -751,6 +769,48 @@ function renderMemberValue(container, value, type) {
       )
     )
   );
+}
+
+// Renders the summary of the flow of data (`data_flow` of a latency summary) in
+// a container.
+function renderDataFlow(container, flow) {
+  container.append(
+    $("<div>").addClass("summary-section-title").text("Data volumes"),
+    $("<div>").addClass("summary-section-note").text(
+      "Data generated are delivered, still stored onboard at the end, or lost, if generated while the storage is full. " +
+      "Latency is of the observations whose data are delivered. Data are sent from the start of a contact, oldest first, " +
+      "while without data volumes, data stored before a contact count as delivered in its middle."
+    )
+  );
+  const share = function(volume) { return flow.generated > 0 ? formatShare(volume / flow.generated) + " of the data generated" : ""; };
+  const tiles = $("<div>").addClass("summary-tiles").appendTo(container);
+  tiles.append(
+    statTile("Data delivered", formatVolume(flow.delivered), share(flow.delivered)),
+    statTile("Data lost", formatVolume(flow.lost), share(flow.lost)),
+    statTile("Stored at the end", formatVolume(flow.stored), share(flow.stored))
+  );
+  const max = _.max(flow.curve.volumes);
+  if (max > 0) {
+    // (in the unit of its largest value, for round ticks)
+    const unit = Math.pow(1000, Math.floor(Math.log10(max / 8) / 3)) * 8;
+    $("<div>").addClass("summary-charts").appendTo(container).append(coverageChart(
+      { times: flow.curve.times, shares: _.map(flow.curve.volumes, function(v) { return v / unit; }) },
+      COVERAGE_TERMS.storage,
+      { max: max / unit, format: function(v) { return formatVolume(v * unit, max); } }
+    ));
+  }
+  appendTable(container,
+    ["Satellite", "Generated", "Delivered", "Lost", "Stored at the end", "Most stored", "Storage"],
+    _.map(_.orderBy(flow.satellites, ["lost", "stored"], ["desc", "desc"]), function(s) {
+      return [s.name].concat(_.map([s.generated, s.delivered, s.lost, s.stored, s.peak_stored], function(v) {
+        return formatVolume(v);
+      }), s.storage ? formatVolume(s.storage) : "no limit");
+    }));
+  appendTable(container,
+    ["Receiver", "Data received", "Antennas", "Antenna time used"],
+    _.map(_.orderBy(flow.receivers, "volume", "desc"), function(r) {
+      return [r.name, formatVolume(r.volume), r.antennas || "no limit", _.isNumber(r.busy) ? formatShare(r.busy) : "–"];
+    }));
 }
 
 // Adds the tiles of how data reach the ground, of a latency summary with
@@ -806,6 +866,9 @@ export function renderLatencySummary(container, summary) {
   }
   if (summary.relays) {
     renderStationContacts(root, summary.relays, "Relay contacts", "Relay");
+  }
+  if (summary.data_flow) {
+    renderDataFlow(root, summary.data_flow);
   }
   if (summary.event_response) {
     renderResponseSummary(root, summary.event_response, RESPONSE_TERMS.latency);

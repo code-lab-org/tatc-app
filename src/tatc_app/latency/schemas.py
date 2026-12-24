@@ -4,12 +4,14 @@ Schema specifications for latency analysis endpoints.
 @author: Paul T. Grogan <paul.grogan@asu.edu>
 """
 
+import math
 from datetime import timedelta
 from typing import Dict, List, Literal, Optional
 
 from geojson_pydantic import FeatureCollection
 from pydantic import Field, field_validator, model_validator
-from tatc.schemas import Crosslinks, GroundStation, Instrument, Relay
+from tatc.analysis import is_data_flow_modeled
+from tatc.schemas import Crosslinks, DataFlow, GroundStation, Instrument, Relay
 
 from .. import limits
 from ..analysis.schemas import (
@@ -21,6 +23,27 @@ from ..analysis.schemas import (
 from ..analysis.summary import LatencySummary, MemberKind
 from ..analysis.timeline import Timeline
 from ..analysis.tracks import OrbitTracks
+from ..utils.schemas import CamelModel
+from .flow import can_send_data
+
+
+class DataFlowOptions(CamelModel):
+    """
+    Options to analyze latency through the flow of data (see
+    :func:`tatc.analysis.compute_data_flow`), rather than by the timing of
+    contacts alone. Each satellite generates data (at the rate of its
+    `communications`, or that of its instruments), stores them (in the `storage`
+    of its `resources`), and sends them, first in, first out, at the rate of its
+    transmitters (or the `downlink_rate` of its `resources`), over links that
+    take the antennas of ground stations and relays.
+    """
+
+    step: timedelta = Field(
+        timedelta(seconds=30),
+        ge=timedelta(seconds=1),
+        description="Step (seconds, or an ISO 8601 duration) of the grid of time "
+        "on which links are scheduled: the accuracy of times.",
+    )
 
 
 class LatencyAnalysisRequest(PointsCellsAnalysisRequest):
@@ -63,7 +86,16 @@ class LatencyAnalysisRequest(PointsCellsAnalysisRequest):
     during_contact: Literal["next", "end", "immediate"] = Field(
         "end",
         description="Downlink of an observation made during a contact: at the "
-        "`end` of that contact, at the `next` contact, or `immediate`.",
+        "`end` of that contact, at the `next` contact, or `immediate`. With "
+        "a `data_flow`, data are sent as they are generated (`immediate`), or "
+        "recorded and played back at the `end` of the contact.",
+    )
+    data_flow: Optional[DataFlowOptions] = Field(
+        None,
+        description="Options to analyze latency through the flow of data, given "
+        "the data rates and storage of satellites and the antennas of ground "
+        "stations and relays (`null` for the timing of contacts alone, as if data "
+        "were sent at once).",
     )
     event_response: Optional[EventResponseOptions] = Field(
         None,
@@ -144,6 +176,68 @@ class LatencyAnalysisRequest(PointsCellsAnalysisRequest):
                 )
         return self
 
+    @model_validator(mode="after")
+    def validate_data_flow(self) -> "LatencyAnalysisRequest":
+        """
+        Validates the options that a data flow supports, and that every satellite
+        generates data and can send them.
+        """
+        if self.data_flow is None:
+            return self
+        if self.crosslinks is not None:
+            raise ValueError(
+                "Data volumes cannot be analyzed with crosslinks between satellites."
+            )
+        if self.during_contact == "next":
+            raise ValueError(
+                "Data volumes cannot be analyzed with downlinks at the next contact: "
+                "choose the end of the contact, or immediately."
+            )
+        if self.onboard_processing >= self.end - self.start:
+            raise ValueError("Onboard processing must be shorter than the analysis.")
+        members = self.get_members()
+        samples = len(members) * math.ceil(
+            (self.end - self.start) / self.data_flow.step
+        )
+        if samples > limits.MAX_FLOW_SAMPLES:
+            raise ValueError(
+                f"Too many time steps to analyze data volumes: {samples:,} for all "
+                f"satellites (at most {limits.MAX_FLOW_SAMPLES:,}). Use a longer time "
+                "step or a shorter period."
+            )
+        for problem, names in (
+            (
+                "Satellites need a data rate and a downlink rate to analyze data "
+                "volumes",
+                [m.name for m in members if not is_data_flow_modeled(m)],
+            ),
+            (
+                "No ground station or relay receives the transmitters (or bands) of "
+                "satellites",
+                [
+                    m.name
+                    for m in members
+                    if not can_send_data(m, self.stations, self.relays)
+                ],
+            ),
+        ):
+            if names:
+                more = f", and {len(names) - 5} more" if len(names) > 5 else ""
+                raise ValueError(f"{problem}: {', '.join(names[:5])}{more}.")
+        return self
+
+    def get_data_flow(self) -> Optional[DataFlow]:
+        """
+        Gets the options of the data flow to analyze, if any.
+        """
+        if self.data_flow is None:
+            return None
+        return DataFlow(
+            step=self.data_flow.step,
+            streaming=self.during_contact == "immediate",
+            strict=True,
+        )
+
     def get_valued_members(self) -> List[ValuedMember]:
         """
         Gets the members of the design whose value to measure.
@@ -223,6 +317,16 @@ class LatencyAnalysisResult(AnimatedResult):
         None,
         description="Crosslinks between satellites (each pair once, as a "
         "target and a member), if requested.",
+    )
+    links: Optional[Timeline] = Field(
+        None,
+        description="Links taken from satellites to ground stations during their "
+        "contacts, with a data flow.",
+    )
+    relay_links: Optional[Timeline] = Field(
+        None,
+        description="Links taken from satellites to relay satellites (the "
+        "targets), with a data flow and any relays.",
     )
     stations: List[GroundStation] = Field(..., description="Ground stations.")
     cell_targets: Dict[str, List[int]] = Field(

@@ -487,6 +487,26 @@
               </div>
             </div>
 
+            <!-- Latency: data volumes -->
+            <div class="analysis-panel" data-analysis="latency">
+              <div class="form-group">
+                <div class="form-check">
+                  <input type="checkbox" class="form-check-input" id="data-flow-enabled">
+                  <label for="data-flow-enabled" class="form-check-label" title="Data are generated, stored, and sent at the rates of satellites, through a limited number of antennas">Data volumes and link rates</label>
+                </div>
+              </div>
+              <div id="data-flow-options" style="display:none">
+                <div class="form-group row">
+                  <label for="data-flow-step" class="col-sm-5 col-form-label" title="Step at which links are scheduled: the accuracy of times">Time step</label>
+                  <div class="input-group col-sm-7">
+                    <input type="number" min="1" step="any" class="form-control" id="data-flow-step" value="30">
+                    <div class="input-group-append"><span class="input-group-text">s</span></div>
+                  </div>
+                </div>
+                <p class="small text-muted">Each satellite needs a data rate and a downlink rate, set in the Data tab of its dialog (satellites of the catalog have theirs, if published). Satellites wait for a free antenna, and lose data while their storage is full. Cannot be combined with crosslinks between satellites.</p>
+              </div>
+            </div>
+
             <!-- Coverage, coincidence, and latency: event response -->
             <div class="analysis-panel" data-analysis="coverage coincidence latency">
               <div class="form-group">
@@ -700,6 +720,7 @@
             <li class="nav-item"><a class="nav-link" id="satellite-orbit-tab" data-toggle="tab" href="#satellite-orbit" role="tab">Orbit</a></li>
             <li class="nav-item"><a class="nav-link" id="satellite-instruments-tab" data-toggle="tab" href="#satellite-instruments" role="tab">Instruments</a></li>
             <li class="nav-item"><a class="nav-link" id="satellite-attitude-tab" data-toggle="tab" href="#satellite-attitude" role="tab">Attitude</a></li>
+            <li class="nav-item"><a class="nav-link" id="satellite-data-tab" data-toggle="tab" href="#satellite-data" role="tab">Data</a></li>
             <li class="nav-item ml-auto"><a class="nav-link" id="satellite-json-tab" data-toggle="tab" href="#satellite-json" role="tab">JSON</a></li>
           </ul>
           <div class="tab-content">
@@ -780,6 +801,10 @@
                 <button type="button" class="btn btn-secondary btn-sm" id="attitude-design-targets" title="Replace the targets with the target points of Point Access analyses">Use the design's target points</button>
               </div>
               <p class="small text-muted mb-0" id="attitude-extra"></p>
+            </div>
+            <div class="tab-pane fade" id="satellite-data" role="tabpanel">
+              <p class="small text-muted">The data each satellite generates, stores, and sends to the ground, for latency analyses with data volumes. A constellation's satellites each have these.</p>
+              <div id="data-fields"></div>
             </div>
             <div class="tab-pane fade" id="satellite-json" role="tabpanel">
               <p class="small text-muted">The satellite or constellation in the schema of the TAT-C library (SI units). Use this editor for settings without a form, such as schedules of attitudes, general perturbations (GP) orbit options, and angle profiles.</p>

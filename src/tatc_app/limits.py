@@ -54,6 +54,10 @@ MAX_ANALYSIS_DURATION = timedelta(days=_env_number("TATC_MAX_ANALYSIS_DAYS", 366
 # pairs grow with its square), and of its relay satellites
 MAX_LINKED_SATELLITES = int(_env_number("TATC_MAX_LINKED_SATELLITES", 100))
 
+# maximum number of samples of the storage of satellites (their number times the
+# time steps of the period) of a latency analysis with a data flow
+MAX_FLOW_SAMPLES = int(_env_number("TATC_MAX_FLOW_SAMPLES", 3_000_000))
+
 # maximum number of members of a design (satellites or constellations, ground
 # stations, and relays) whose value an analysis measures
 MAX_VALUED_MEMBERS = int(_env_number("TATC_MAX_VALUED_MEMBERS", 100))

@@ -191,6 +191,45 @@ function timelineExtras(timeline, label, filename, target) {
   }] : [];
 }
 
+// Reads the options of data volumes, or null if not analyzed.
+function readDataFlow() {
+  if (!$("#data-flow-enabled").is(":checked")) {
+    return null;
+  }
+  const step = Number($("#data-flow-step").val());
+  if (!(step >= 1)) {
+    throw new InputError("The time step of data volumes must be at least 1 second.");
+  }
+  if ($("#crosslinks-enabled").is(":checked")) {
+    throw new InputError("Data volumes cannot be analyzed with crosslinks between satellites: turn one off.");
+  }
+  return { step: step };
+}
+
+// Sets the inputs of data volumes from their options (none to turn them off).
+function writeDataFlow(dataFlow) {
+  $("#data-flow-enabled").prop("checked", Boolean(dataFlow));
+  $("#data-flow-options").toggle(Boolean(dataFlow));
+  $("#data-flow-step").val(inputNumber((dataFlow && dataFlow.step) || 30));
+}
+
+// The CSV files of data volumes (none if not analyzed, by their summary).
+function dataFlowExtras(flow) {
+  return flow ? [{
+    label: "Satellite data CSV",
+    filename: "latency-satellite-data.csv",
+    columns: ["satellite", "generated_bits", "delivered_bits", "lost_bits", "stored_bits", "peak_stored_bits", "storage_bits"],
+    rows: _.map(flow.satellites, function(s) {
+      return [s.name, s.generated, s.delivered, s.lost, s.stored, s.peak_stored, s.storage];
+    })
+  }, {
+    label: "Receiver data CSV",
+    filename: "latency-receiver-data.csv",
+    columns: ["receiver", "relay", "antennas", "busy_share", "volume_bits"],
+    rows: _.map(flow.receivers, function(r) { return [r.name, r.relay, r.antennas, r.busy, r.volume]; })
+  }] : [];
+}
+
 // Sets the inputs of event response from its options (none to turn it off).
 function writeEventResponse(eventResponse) {
   $("#event-response-enabled").prop("checked", Boolean(eventResponse));
@@ -237,7 +276,7 @@ function memberValueExtras(summary, type) {
     label: "Member value CSV",
     filename: type + "-member-value.csv",
     columns: ["without", "kind", "satellites"].concat(_.map(metrics, function(m) {
-      return m.kind == "share" ? m.key : m.key + "_s";
+      return m.key + { share: "", duration: "_s", volume: "_bits" }[m.kind];
     })),
     rows: [row("", "", null, value.design)].concat(_.map(value.members, function(m) {
       return row(m.name, m.kind, m.satellites, m.without);
@@ -611,6 +650,7 @@ export const ANALYSES = {
         during_contact: $("#latency-contact").val(),
         onboard_processing: readAmount("#latency-onboard", "onboard processing time", 60, 0),
         processing: readAmount("#latency-processing", "ground processing time", 60, 0),
+        data_flow: readDataFlow(),
         event_response: readEventResponse(),
         member_value: readMemberValue()
       });
@@ -622,6 +662,7 @@ export const ANALYSES = {
       writeCrosslinks(request.crosslinks);
       $("#latency-onboard").val(inputNumber((request.onboard_processing || 0) / 60));
       $("#latency-processing").val(inputNumber((request.processing || 0) / 60));
+      writeDataFlow(request.data_flow);
       writeEventResponse(request.event_response);
       writeMemberValue(request.member_value);
     },
@@ -649,9 +690,12 @@ export const ANALYSES = {
             return [s.name, s.contacts, s.duration, s.mean_duration, s.mean_gap, s.longest_gap];
           })
         }] : []).concat(
+          dataFlowExtras(result.summary && result.summary.data_flow),
           memberValueExtras(result.summary, "latency"),
           timelineExtras(result.contacts, "Contacts CSV", "latency-contacts.csv", "ground_station"),
           timelineExtras(result.relay_contacts, "Relay contacts CSV", "latency-relay-contacts.csv", "relay_satellite"),
+          timelineExtras(result.links, "Links CSV", "latency-links.csv", "ground_station"),
+          timelineExtras(result.relay_links, "Relay links CSV", "latency-relay-links.csv", "relay_satellite"),
           timelineExtras(result.crosslinks, "Crosslinks CSV", "latency-crosslinks.csv", "crosslink_satellite")
         )
       });

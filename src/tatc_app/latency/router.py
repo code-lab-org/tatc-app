@@ -47,8 +47,9 @@ def enqueue_latency_analysis(
     """
     Endpoint to enqueue a task to perform latency analysis, in parallel by
     member satellite and chunk of points (or by chunk of points with crosslinks,
-    as any satellite may downlink the data of another, or to measure the value
-    of members, by the statistics of points).
+    as any satellite may downlink the data of another, with a data flow, as they
+    share antennas, or to measure the value of members, by the statistics of
+    points).
 
     Args:
         request (LatencyAnalysisRequest): User request.
@@ -63,9 +64,10 @@ def enqueue_latency_analysis(
     stations = [station.model_dump_json() for station in request.stations]
     relays = [relay.model_dump_json() for relay in request.relays]
     crosslinks = request.get_crosslinks()
+    data_flow = request.get_data_flow()
     serialized = serialize_members(members)
     value = dump_value_settings(request)
-    together = crosslinks is not None or value is not None
+    together = any(option is not None for option in (crosslinks, data_flow, value))
     groups = [serialized] if together else [[member] for member in serialized]
     chunks = [to_geojson(points_chunk) for points_chunk in chunk(points)]
     display = request.get_display().model_dump(mode="json")
@@ -85,6 +87,7 @@ def enqueue_latency_analysis(
                 crosslinks=None if crosslinks is None else crosslinks.model_dump_json(),
                 onboard_processing=request.onboard_processing.total_seconds(),
                 processing=request.processing.total_seconds(),
+                data_flow=None if data_flow is None else data_flow.model_dump_json(),
                 value=value,
             )
             for group in groups
@@ -120,8 +123,8 @@ def enqueue_latency_analysis(
 def _latency_packets(result: LatencyAnalysisResult) -> List[dict]:
     """
     Builds the CZML packets of the ground stations and relay satellites of a
-    latency analysis, of their contacts, and of crosslinks (of at most
-    `MAX_DRAWN_PAIRS` pairs of satellites).
+    latency analysis, of their contacts (or of the links taken, with a data
+    flow), and of crosslinks (of at most `MAX_DRAWN_PAIRS` pairs of satellites).
     """
     packets = site_packets(
         "gs",
@@ -129,14 +132,16 @@ def _latency_packets(result: LatencyAnalysisResult) -> List[dict]:
         color="#ffd166",
         pixel_size=9,
         label=True,
-    ) + link_packets(result.contacts, "gs", result.colors)
+    ) + link_packets(result.links or result.contacts, "gs", result.colors)
     if result.relay_tracks is not None:
         colors = {track.name: RELAY_COLOR for track in result.relay_tracks.tracks}
         packets += satellite_packets(
             result.relay_tracks, colors, path=False, footprint=False, prefix="relay"
         )
     if result.relay_contacts is not None:
-        packets += link_packets(result.relay_contacts, "relay", result.colors)
+        packets += link_packets(
+            result.relay_links or result.relay_contacts, "relay", result.colors
+        )
     if result.crosslinks is not None:
         pairs = set(zip(result.crosslinks.target, result.crosslinks.member))
         if len(pairs) <= MAX_DRAWN_PAIRS:

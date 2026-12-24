@@ -4,12 +4,18 @@ from unittest import mock
 from tatc.schemas import (
     CircularOrbit,
     Crosslinks,
+    DataGeneration,
     GeosynchronousOrbit,
     GroundStation,
     Instrument,
     PointedInstrument,
     Relay,
+    RelayCommunications,
     Satellite,
+    SpacecraftCommunications,
+    SpacecraftResources,
+    StationCommunications,
+    Transmitter,
     WalkerConstellation,
 )
 
@@ -26,7 +32,11 @@ from tatc_app.coverage.schemas import (
     SampleSizeOptions,
 )
 from tatc_app.generation.schemas import CellGenerator, PointGenerator
-from tatc_app.latency.schemas import LatencyAnalysisRequest, LatencyAnalysisResult
+from tatc_app.latency.schemas import (
+    DataFlowOptions,
+    LatencyAnalysisRequest,
+    LatencyAnalysisResult,
+)
 
 from .base import TatcTestCase
 
@@ -49,6 +59,9 @@ def latency_metrics(summary) -> dict:
     return {
         "downlinked": summary.downlinked,
         "latency": summary.latency and summary.latency.mean,
+        **(
+            {} if summary.data_flow is None else {"volume": summary.data_flow.delivered}
+        ),
         **response_metrics(summary),
     }
 
@@ -365,6 +378,43 @@ class MemberValueTestCase(TatcTestCase):
                 ("Wallops", "relay"),
                 ("East", "relay"),
             ],
+        )
+
+    def test_latency_with_data_flow(self):
+        # satellites that generate more than one antenna receives
+        communications = SpacecraftCommunications(
+            generation=DataGeneration(rate=30e6),
+            transmitters=[
+                Transmitter(band="X", max_data_rate=100e6),
+                Transmitter(band="Ka", link="crosslink", max_data_rate=100e6),
+            ],
+        )
+        resources = SpacecraftResources(storage=200e9)
+        for satellite in (self.constellation, self.satellite):
+            satellite.communications = communications
+            satellite.resources = resources
+        for station in self.stations:
+            station.communications = StationCommunications(antennas=1)
+        self.relays[0].communications = RelayCommunications(antennas=1)
+        value = self.assert_member_value(
+            self.latency,
+            latency_metrics,
+            relays=self.relays[:1],
+            data_flow=DataFlowOptions(step=60),
+            onboard_processing=timedelta(minutes=5),
+        )
+        self.assertEqual(len(value.members), 8)
+        for member in value.members[-3:]:
+            self.assertLess(member.without.volume, value.design.volume)
+        # nothing is delivered without the only satellite or station
+        summary = self.latency(
+            satellites=[self.satellite],
+            stations=self.stations[:1],
+            data_flow=DataFlowOptions(step=60),
+            member_value=MemberValueOptions(),
+        )
+        self.assertEqual(
+            [m.without.volume for m in summary.member_value.members], [0, 0]
         )
 
     def test_latency_with_crosslinks(self):
