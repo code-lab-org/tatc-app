@@ -321,5 +321,6 @@ def combine_coverage_task(
             ),
             tracks=animation.tracks,
             colors=animation.colors,
+            tatc_version=animation.tatc_version,
         )
     )

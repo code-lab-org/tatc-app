@@ -50,8 +50,8 @@ share observed over time, weighting points by the area each represents.
 
 Signed-in users save designs and analysis runs to their account (in a SQLite
 database on the server): a saved run keeps its request, its design, and the
-summary of its results, so runs of an analysis can be compared side by side
-and run again.
+summary of its results, with the version of TAT-C that gave them, so runs of
+an analysis can be compared side by side and run again.
 
 Each analysis has endpoints to enqueue it (`POST`), retrieve its results
 (`GET .../{task_id}`), and retrieve an animated CZML document

@@ -6,7 +6,7 @@ Router specifications of the designs and analysis runs that users save.
 
 import json
 import logging
-from typing import List, Optional
+from typing import List, Optional, Tuple
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Response
@@ -154,21 +154,25 @@ def delete_design(design_id: UUID, user: User = Depends(current_user)):
 # --- Runs ---
 
 
-def get_run_summary(analysis: AnalysisType, task_id: UUID) -> Optional[dict]:
+def get_run_results(
+    analysis: AnalysisType, task_id: UUID
+) -> Tuple[Optional[dict], Optional[str]]:
     """
-    Gets the summary of the results of a completed analysis task (`None`
-    for analyses without a summary).
+    Gets what a run saves of the results of a completed analysis task: their
+    summary (`None` for analyses without a summary), and the version of TAT-C
+    that gave them (`None` if not recorded, or if the results of an analysis
+    without a summary are not available).
 
     Raises:
         HTTPException: (409) if the results are not available, or (422) if
             they are not the results of the analysis.
     """
     model = SUMMARY_MODELS.get(analysis)
-    if model is None:
-        return None
     try:
         result = json.loads(get_task_result(task_id, f"{analysis.value} run", logger))
     except HTTPException as exc:
+        if model is None:
+            return None, None
         if exc.status_code == 409:
             raise HTTPException(
                 status_code=409,
@@ -176,12 +180,17 @@ def get_run_summary(analysis: AnalysisType, task_id: UUID) -> Optional[dict]:
                 "or expired). Run the analysis again to save it.",
             ) from exc
         raise
-    summary = result.get("summary") if isinstance(result, dict) else None
+    if not isinstance(result, dict):
+        result = {}
+    version = result.get("tatc_version")
+    if model is None:
+        return None, version
+    summary = result.get("summary")
     # swath analyses summarize only the coverage of a region
     if summary is None and analysis in OPTIONAL_SUMMARIES and "swaths" in result:
-        return None
+        return None, version
     try:
-        return model.model_validate(summary).model_dump(mode="json")
+        return model.model_validate(summary).model_dump(mode="json"), version
     except (AttributeError, ValidationError) as exc:
         raise HTTPException(
             status_code=422,
@@ -226,7 +235,7 @@ def save_run(run: RunInput, user: User = Depends(current_user)):
                 for error in exc.errors(include_url=False)
             ],
         ) from exc
-    summary = get_run_summary(run.analysis, run.task_id)
+    summary, tatc_version = get_run_results(run.analysis, run.task_id)
     return library.create_run(
         user.id,
         run.name,
@@ -235,6 +244,7 @@ def save_run(run: RunInput, user: User = Depends(current_user)):
         run.design,
         summary,
         design_id,
+        tatc_version,
     )
 
 
