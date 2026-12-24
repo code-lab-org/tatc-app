@@ -159,6 +159,11 @@ class RunInfo(BaseModel):
         "`LatencySummary`, or `RegionSummary`), or null for analyses without "
         "one.",
     )
+    tatc_version: Optional[str] = Field(
+        None,
+        description="Version of the TAT-C library that gave the results, or "
+        "null if not recorded (as for runs saved before it was).",
+    )
 
 
 class SavedRun(RunInfo):

@@ -11,6 +11,9 @@ by `__version__` in `src/tatc_app/__init__.py`.
 
 ### Added
 
+- Saved runs keep the version of TAT-C that gave their results
+  (`tatc_version`, also of analysis results), and comparing runs warns if
+  their versions differ or were not recorded (as for runs saved before).
 - Ground station catalog: the Latency analysis adds stations of the ground
   networks of the TAT-C system catalog (NASA's Near Earth Network, NOAA's
   stations, and those of commercial services), which `GET /catalog/networks`
@@ -30,6 +33,8 @@ by `__version__` in `src/tatc_app/__init__.py`.
 
 ### Changed
 
+- Saved runs migrate to version 3 of the database schema on first use, with no
+  version of TAT-C for existing runs.
 - Require TAT-C 3.12 (>= 3.12.0, < 3.13). Update workers with the server.
   Some results change, so runs saved before differ from new ones:
   - The points of Fibonacci lattices, and of the last row and column of
@@ -56,6 +61,8 @@ by `__version__` in `src/tatc_app/__init__.py`.
 
 ### Fixed
 
+- The database of saved designs and runs opens again after an earlier release
+  of the server has opened it.
 - Regions across the antimeridian: a longitude minimum greater than the maximum
   (such as 170 to -170) gives the region across it, and custom regions follow
   the polygon drawn on the globe. Their grids went the long way around.

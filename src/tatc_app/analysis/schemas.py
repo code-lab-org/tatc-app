@@ -295,3 +295,8 @@ class AnimatedResult(BaseModel):
 
     tracks: OrbitTracks = Field(..., description="Orbit tracks of satellites.")
     colors: Dict[str, str] = Field({}, description="Display color of satellites.")
+    tatc_version: Optional[str] = Field(
+        None,
+        description="Version of the TAT-C library of the worker that gave the "
+        "results (null if not recorded).",
+    )

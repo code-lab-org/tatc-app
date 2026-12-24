@@ -301,6 +301,7 @@ function currentRun() {
     id: CURRENT_RUN,
     name: "Current results",
     summary: analysisResult.result.summary || null,
+    tatc_version: analysisResult.result.tatc_version || null,
     current: true
   };
 }
@@ -390,7 +391,7 @@ function groupHeader(label, icon, extras, collapsed, onToggle) {
     $("<i>").addClass(icon + " mr-2").attr("aria-hidden", "true"),
     $("<span>").text(label)
   ].concat(extras || []));
-  const cell = $("<td colspan='5'>");
+  const cell = $("<td colspan='6'>");
   if (onToggle) {
     cell.append($("<button type='button'>")
       .addClass("btn btn-link btn-sm runs-group-toggle")
@@ -425,6 +426,28 @@ function runNameCell(run) {
   );
 }
 
+// The version of TAT-C that gave the results of a run.
+function formatVersion(run) {
+  return run.tatc_version || "Not recorded";
+}
+
+function runVersionCell(run) {
+  return $("<td>").toggleClass("text-muted", !run.tatc_version).text(formatVersion(run));
+}
+
+// A note on runs whose results are not known to be of one version of TAT-C,
+// which may differ for that reason (or null).
+function versionNote(runs) {
+  const versions = _.uniq(_.map(runs, "tatc_version"));
+  if (versions.length < 2) {
+    return null;
+  }
+  return (_.every(versions)
+    ? "These runs used different versions of TAT-C"
+    : "The version of TAT-C of some of these runs was not recorded, so they may have used different versions") +
+    ", which can change results. Run them again to compare them with the same version.";
+}
+
 function runMetricCell(run, metrics) {
   return $("<td>").text(metrics && run.summary
     ? formatMetric(metrics.rows[0].value(run.summary), metrics.rows[0].kind)
@@ -445,6 +468,7 @@ function renderRuns() {
         $("<td>").addClass("runs-indent").append(compareCheckbox(current)),
         runNameCell(current),
         $("<td>").addClass("text-muted").text("Not saved"),
+        runVersionCell(current),
         runMetricCell(current, metrics),
         $("<td>").addClass("library-actions").append(
           actionButton("fas fa-save", "Save the current results", function() { saveRun($("#runs-error")); })
@@ -466,7 +490,7 @@ function renderRuns() {
       return;
     }
     if (group.runs.length == 0) {
-      list.append($("<tr>").append($("<td colspan='5'>").addClass("text-muted runs-indent")
+      list.append($("<tr>").append($("<td colspan='6'>").addClass("text-muted runs-indent")
         .text("No saved runs of this analysis under this design yet.")));
     }
     _.forEach(group.runs, function(run) {
@@ -481,6 +505,7 @@ function renderRuns() {
         $("<td>").addClass("runs-indent").append(compareCheckbox(run)),
         runNameCell(run),
         $("<td>").text(formatSavedTime(run.created)),
+        runVersionCell(run),
         runMetricCell(run, metrics),
         actions
       ));
@@ -547,6 +572,14 @@ function renderComparison() {
       _.map(values, function(value) { return $("<td>").text(formatMetric(value, row.kind, unit)); })
     ));
   });
+  body.append($("<tr>").append(
+    $("<td>").text("TAT-C version"),
+    _.map(runs, function(run) { return $("<td>").text(formatVersion(run)); })
+  ));
+  const note = versionNote(runs);
+  if (note) {
+    $("<div>").addClass("alert alert-warning small py-2").attr("id", "runs-versions").text(note).insertBefore(table);
+  }
   const curveTerms = metrics.curveTerms || COVERAGE_TERMS[type];
   if (curveTerms) {
     $("<div>").addClass("summary-charts").appendTo(root).append(comparisonChart(_.map(runs, function(run) {

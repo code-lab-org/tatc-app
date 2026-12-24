@@ -171,6 +171,11 @@ class AnalysisLimitsTestCase(CoverageTestCase):
 
 
 class ActiveAnalysesTestCase(CoverageTestCase):
+    def setUp(self):
+        super().setUp()
+        # (analyses of earlier tests of the process may still be tracked)
+        analysis_quota._running.clear()  # pylint: disable=protected-access
+
     def tearDown(self):
         super().tearDown()
         analysis_quota._running.clear()  # pylint: disable=protected-access

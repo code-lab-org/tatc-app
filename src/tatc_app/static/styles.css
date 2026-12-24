@@ -170,6 +170,7 @@ input:invalid { background-color: #fcc; }
 .dark-panel .btn-outline-secondary { color: #ced4da; border-color: rgba(255, 255, 255, 0.3); }
 .dark-panel .btn-outline-secondary:hover { color: #fff; background-color: rgba(255, 255, 255, 0.14); }
 .dark-panel .btn-secondary:disabled { color: #adb5bd; background-color: #495057; border-color: #495057; }
+.dark-panel .alert-warning { color: #ffeeba; background-color: rgba(255, 193, 7, 0.15); border-color: rgba(255, 193, 7, 0.4); }
 .dark-panel .alert-danger { color: #f8d7da; background-color: rgba(220, 53, 69, 0.25); border-color: rgba(220, 53, 69, 0.5); }
 .dark-panel .progress { background-color: rgba(255, 255, 255, 0.15); }
 .dark-panel .invalid-feedback, .dark-panel .text-danger { color: #f1838e !important; }
