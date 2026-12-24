@@ -630,9 +630,9 @@ function renderSufficiencySummary(container, sufficiency) {
 
 // Renders a table of the contacts with each ground station (`stations` of a
 // latency summary) in a container, from the longest time in contact.
-function renderStationContacts(container, stations) {
+function renderStationContacts(container, stations, title, column) {
   container.append(
-    $("<div>").addClass("summary-section-title").text("Ground station contacts"),
+    $("<div>").addClass("summary-section-title").text(title),
     $("<div>").addClass("summary-section-note").text(
       "Time in contact adds up the contacts of every satellite, including those at once. Gaps are times without any contact: " +
       "the longest includes from the start and to the end of the period, and the mean is of those between contacts."
@@ -641,7 +641,7 @@ function renderStationContacts(container, stations) {
   const duration = function(seconds) {
     return seconds === null || seconds === undefined ? "–" : formatDuration(seconds);
   };
-  const header = ["Station", "Contacts", "Time in contact", "Mean duration", "Mean gap", "Longest gap"];
+  const header = [column, "Contacts", "Time in contact", "Mean duration", "Mean gap", "Longest gap"];
   $("<div>").addClass("summary-stations").appendTo(container).append(
     $("<table>").addClass("table table-sm small mb-0").append(
       $("<thead>").append($("<tr>").append(_.map(header, function(text) { return $("<th>").text(text); }))),
@@ -653,6 +653,26 @@ function renderStationContacts(container, stations) {
       }))
     )
   );
+}
+
+// Adds the tiles of how data reach the ground, of a latency summary with
+// relays or crosslinks.
+function appendRouteTiles(tiles, summary) {
+  const routes = summary.routes;
+  const none = routes.downlinked == 0;
+  if (summary.relays) {
+    tiles.append(statTile("Through relays", none ? "–" : formatShare(routes.relayed), "of the observations downlinked"));
+  }
+  if (routes.linked_pairs !== null && routes.linked_pairs !== undefined) {
+    let detail = "of the observations downlinked";
+    if (routes.linked_pairs == 0) {
+      detail = "no satellites have a crosslink";
+    } else if (routes.max_hops) {
+      detail += " · mean " + formatValue(routes.mean_hops) + ", at most " + routes.max_hops +
+        (routes.max_hops == 1 ? " crosslink" : " crosslinks");
+    }
+    tiles.append(statTile("Through crosslinks", none ? "–" : formatShare(routes.crosslinked), detail));
+  }
 }
 
 // Renders the summary of latency results in a container.
@@ -668,18 +688,26 @@ export function renderLatencySummary(container, summary) {
   } else {
     tiles.append(statTile("Mean latency", "–", "no observation is downlinked"));
   }
-  tiles.append(statTile("Contacts", summary.contacts.toLocaleString(),
-    summary.contact_duration === null || summary.contact_duration === undefined
-      ? "with ground stations"
-      : "mean duration " + formatDuration(summary.contact_duration)));
+  if (summary.routes) {
+    appendRouteTiles(tiles, summary);
+  }
+  if (!summary.stations || summary.stations.length) {
+    tiles.append(statTile("Contacts", summary.contacts.toLocaleString(),
+      summary.contact_duration === null || summary.contact_duration === undefined
+        ? "with ground stations"
+        : "with ground stations · mean duration " + formatDuration(summary.contact_duration)));
+  }
   if (summary.latency_histogram) {
     $("<div>").addClass("summary-charts").appendTo(root).append(
       histogramChart(summary.latency_histogram, "Mean latency",
         "Points with a downlinked observation", "Mean latency")
     );
   }
-  if (summary.stations) {
-    renderStationContacts(root, summary.stations);
+  if (summary.stations && summary.stations.length) {
+    renderStationContacts(root, summary.stations, "Ground station contacts", "Station");
+  }
+  if (summary.relays) {
+    renderStationContacts(root, summary.relays, "Relay contacts", "Relay");
   }
   if (summary.event_response) {
     renderResponseSummary(root, summary.event_response, RESPONSE_TERMS.latency);

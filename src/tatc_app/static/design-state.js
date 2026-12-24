@@ -1,5 +1,5 @@
-// Design state: satellites and constellations (and the ground stations and
-// target points of analyses), with their validation, the list of satellites,
+// Design state: satellites and constellations (and the ground stations, data
+// relays, and target points of analyses), with their validation, the list of satellites,
 // and persistence, import, and export of designs. The satellite dialog
 // (satellite-dialog.js) edits satellites.
 
@@ -17,6 +17,8 @@ export const design = {
   satellites: [],
   // {name, latitude, longitude, min_elevation_angle, min_access_time}
   stations: [],
+  // {name, satellites, min_grazing_altitude, max_range, min_access_time}
+  relays: [],
   // {latitude, longitude}
   targets: []
 };
@@ -131,6 +133,7 @@ export function exportDesign() {
       return exported;
     }),
     stations: design.stations,
+    relays: design.relays,
     targets: design.targets
   };
 }
@@ -169,6 +172,8 @@ export function importDesign(data) {
   });
   if (data && data.stations) {
     design.stations = data.stations;
+    // (none in a design saved before there were relays)
+    design.relays = data.relays || [];
   }
   if (data && data.targets) {
     design.targets = data.targets;

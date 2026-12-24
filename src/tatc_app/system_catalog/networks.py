@@ -1,6 +1,6 @@
 """
-Ground station networks of the TAT-C system catalog (`tatc.catalog`), whose
-stations downlink observations in latency analyses.
+Ground station networks and data relays of the TAT-C system catalog
+(`tatc.catalog`), which downlink observations in latency analyses.
 
 @author: Paul T. Grogan <paul.grogan@asu.edu>
 """
@@ -11,11 +11,12 @@ import functools
 from datetime import date
 
 from pydantic import BaseModel, Field
-from tatc.catalog import GroundNetwork, list_systems
+from tatc.catalog import GroundNetwork, SatelliteSystem, list_systems
+from tatc.schemas import Relay
 
 RELAY_NETWORKS = ("nasa_space_network",)
 """Networks whose terminals receive data through relay satellites, rather than
-from the satellites that observe (latency analyses downlink directly)."""
+from the satellites that observe (see `list_relays`)."""
 
 GROUP_NAMES = {
     "all": "All",
@@ -163,3 +164,42 @@ def list_ground_networks() -> list[CatalogGroundNetwork]:
         list[CatalogGroundNetwork]: The networks, sorted by identifier.
     """
     return [network.model_copy(deep=True) for network in _list_ground_networks()]
+
+
+class CatalogRelay(BaseModel):
+    """A data relay of the catalog: a system of relay satellites."""
+
+    id: str = Field(..., description="System identifier.")
+    name: str = Field(..., description="System name.")
+    operator: str = Field(..., description="Organizations that operate it.")
+    selection: str = Field(..., description="Why the system is cataloged.")
+    relay: Relay = Field(
+        ...,
+        description="The relay for a latency analysis: its satellites in service "
+        + "(neither retired nor in storage), always in contact with the ground.",
+    )
+
+
+@functools.cache
+def _list_relays() -> tuple[CatalogRelay, ...]:
+    return tuple(
+        CatalogRelay(
+            id=system.id,
+            name=system.name,
+            operator=system.operator,
+            selection=system.selection,
+            relay=system.build_relay(name=system.id.upper()),
+        )
+        for system in list_systems()
+        if isinstance(system, SatelliteSystem) and system.role == "relaying"
+    )
+
+
+def list_relays() -> list[CatalogRelay]:
+    """
+    Lists the data relays of the catalog (loaded once).
+
+    Returns:
+        list[CatalogRelay]: The relays, sorted by identifier.
+    """
+    return [relay.model_copy(deep=True) for relay in _list_relays()]

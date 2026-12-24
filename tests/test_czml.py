@@ -314,6 +314,13 @@ class CzmlTestCase(unittest.TestCase):
             polygon.equals(Polygon([(-190, -10), (-170, -10), (-170, 10), (-190, 10)]))
         )
         self.assertEqual(len(polygon.exterior.coords), 5)
+        # a sliver of a footprint that barely crosses it is kept as it is (with
+        # one vertex off the antimeridian, where its edges do not coincide)
+        sliver = Polygon([(-179.9, -0.9), (-180, -6.5), (-180, -0.4)])
+        wide = Polygon([(115, -5), (180, -30), (180, -7), (150, 20)])
+        drawn = display_polygons([wide, sliver], geodesic=True)
+        self.assertEqual(len(drawn), 2)
+        self.assertTrue(any(p.equals(sliver) for p, _ in drawn))
         # (but not to draw with rhumb lines, which follow the antimeridian)
         self.assertEqual(len(display_polygons([east, west])), 2)
         # TAT-C splits a geometry that covers a pole at the antimeridian, with

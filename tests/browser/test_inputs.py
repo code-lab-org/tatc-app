@@ -47,7 +47,15 @@ def test_invalid_inputs_show_their_errors_without_requests(page):
         "() => { tatc.design.stations.splice(0); tatc.design.targets.splice(0); }"
     )
     page.select_option("#analysis-type", "latency")
-    assert analysis_error(page) == "Add at least one ground station."
+    assert analysis_error(page) == "Add at least one ground station or relay."
+    page.click("#relay-catalog")
+    page.wait_for_selector("#relays .list-group-item")
+    set_checked(page, "#crosslinks-enabled")
+    set_value(page, "#crosslinks-range", 0)
+    assert analysis_error(page) == "The maximum range must be positive (or blank)."
+    set_value(page, "#crosslinks-range", "")
+    set_value(page, "#latency-processing", -1)
+    assert analysis_error(page) == "The ground processing time must not be negative."
     page.select_option("#analysis-type", "access")
     assert analysis_error(page) == "Add at least one target point."
     assert requests == []
@@ -108,6 +116,39 @@ def test_run_again_restores_coverage_inputs(page):
     assert page.input_value("#event-response-deadline-unit") == "60"
     assert page.input_value("#event-response-deadline") == "45"
     assert page.input_value("#analysis-duration") == "0.25"
+
+
+def test_run_again_restores_latency_inputs(page):
+    add_sites_and_satellite(page)
+    open_analysis_tab(page, "latency")
+    set_checked(page, "#crosslinks-enabled")
+    page.select_option("#crosslinks-links", "inter-plane")
+    inputs = {
+        "#crosslinks-altitude": 80,
+        "#crosslinks-range": 5000,
+        "#crosslinks-time": 20,
+        "#crosslinks-buffer": 5,
+        "#latency-onboard": 2.5,
+        "#latency-processing": 12,
+    }
+    for selector, value in inputs.items():
+        set_value(page, selector, value)
+    page.click("#relay-catalog")
+    page.wait_for_selector("#relays .list-group-item")
+    assert run_analysis(page) == ""
+    name = save_run(page)
+    # (the run restores its design, with its relay)
+    page.click("#relay-delete")
+    assert page.locator("#relays .list-group-item").count() == 0
+    set_checked(page, "#crosslinks-enabled", False)
+    for selector in inputs:
+        page.eval_on_selector(selector, "input => { input.value = 1; }")
+    run_saved_run_again(page, name)
+    assert page.locator("#relays .list-group-item").count() == 1
+    assert page.is_checked("#crosslinks-enabled")
+    assert page.input_value("#crosslinks-links") == "inter-plane"
+    for selector, value in inputs.items():
+        assert float(page.input_value(selector)) == value
 
 
 def test_run_again_restores_swath_inputs(page):
