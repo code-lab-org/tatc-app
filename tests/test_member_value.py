@@ -8,6 +8,7 @@ from tatc.schemas import (
     GeosynchronousOrbit,
     GroundStation,
     Instrument,
+    Point,
     PointedInstrument,
     Relay,
     RelayCommunications,
@@ -416,6 +417,23 @@ class MemberValueTestCase(TatcTestCase):
         self.assertEqual(
             [m.without.volume for m in summary.member_value.members], [0, 0]
         )
+
+    def test_latency_of_points_never_observed(self):
+        # a task (of 20 points) with no observations, near the poles
+        self.satellite.orbit = self.constellation.orbit = CircularOrbit(
+            mean_altitude=600e3, inclination=10, epoch=START
+        )
+        value = self.assert_member_value(
+            self.latency,
+            latency_metrics,
+            "systems",
+            relays=self.relays,
+            points=[
+                Point(id=i, latitude=85 if i < 20 else 0, longitude=9 * i - 180)
+                for i in range(40)
+            ],
+        )
+        self.assertGreater(value.design.downlinked, 0)
 
     def test_latency_with_crosslinks(self):
         value = self.assert_member_value(
