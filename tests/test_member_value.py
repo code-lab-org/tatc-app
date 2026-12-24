@@ -418,6 +418,30 @@ class MemberValueTestCase(TatcTestCase):
             [m.without.volume for m in summary.member_value.members], [0, 0]
         )
 
+    def test_data_flow_through_station_of_a_relay(self):
+        # a relay whose own ground station has the name of a station
+        other = self.satellite.model_copy(update={"name": "T"})
+        self.satellite.communications = other.communications = SpacecraftCommunications(
+            generation=DataGeneration(rate=1e6),
+            transmitters=[
+                Transmitter(band="X", max_data_rate=100e6),
+                Transmitter(band="Ka", link="crosslink", max_data_rate=100e6),
+            ],
+        )
+        self.relays[0].ground_stations = [self.stations[1]]
+        value = self.assert_member_value(
+            self.latency,
+            latency_metrics,
+            satellites=[self.satellite, other],
+            stations=self.stations[1:],
+            relays=self.relays[:1],
+            data_flow=DataFlowOptions(step=60),
+        )
+        # the relay still delivers data without the station
+        station = value.members[2]
+        self.assertEqual(station.kind.value, "ground_station")
+        self.assertGreater(station.without.volume, 0)
+
     def test_latency_of_points_never_observed(self):
         # a task (of 20 points) with no observations, near the poles
         self.satellite.orbit = self.constellation.orbit = CircularOrbit(
