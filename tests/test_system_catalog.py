@@ -1,8 +1,10 @@
 from pydantic import TypeAdapter
-from tatc.schemas import Satellite
+from tatc.catalog import get_system
+from tatc.schemas import GroundStation, Satellite
 
 from tatc_app.celestrak.catalog import CelestrakCatalog, get_catalog
 from tatc_app.satellites import SpaceSystemInput
+from tatc_app.system_catalog.networks import GROUP_NAMES
 from tatc_app.system_catalog.systems import list_satellite_systems
 
 from .base import TatcTestCase
@@ -45,6 +47,49 @@ class SystemCatalogTestCase(TatcTestCase):
         )
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()
+
+    def test_list_networks(self):
+        response = self.client.get("/catalog/networks")
+        self.assertEqual(response.status_code, 200, response.text)
+        networks = {network["id"]: network for network in response.json()}
+        self.assertEqual(
+            set(networks),
+            {
+                "commercial_ground_stations",
+                "near_earth_network",
+                "noaa_ground_stations",
+            },
+        )
+        for network in networks.values():
+            stations = {station["id"]: station for station in network["stations"]}
+            groups = {group["id"]: group for group in network["groups"]}
+            self.assertIn(network["default_group"], groups)
+            self.assertEqual(len({s["name"] for s in stations.values()}), len(stations))
+            for group in groups.values():
+                self.assertIn(group["id"], GROUP_NAMES)
+                self.assertTrue(group["stations"])
+                self.assertLessEqual(set(group["stations"]), set(stations))
+            # the stations are those that TAT-C builds
+            default = groups[network["default_group"]]
+            for expected in get_system(network["id"]).build():
+                station = GroundStation(
+                    min_elevation_angle=default["min_elevation_angle"],
+                    **{
+                        key: stations[expected.name][key]
+                        for key in ("name", "latitude", "longitude", "elevation")
+                    },
+                )
+                self.assertEqual(station.latitude, expected.latitude)
+                self.assertEqual(station.longitude, expected.longitude)
+                self.assertAlmostEqual(station.elevation, expected.elevation, 1)
+                self.assertEqual(
+                    station.min_elevation_angle, expected.min_elevation_angle
+                )
+        # a group that uses one contact per orbit is not modeled
+        self.assertNotIn(
+            "suomi_npp_playback",
+            [group["id"] for group in networks["noaa_ground_stations"]["groups"]],
+        )
 
     def test_list_systems(self):
         response = self.client.get("/catalog/systems")

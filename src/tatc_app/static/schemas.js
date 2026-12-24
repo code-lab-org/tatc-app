@@ -281,7 +281,8 @@ export const STATION_FIELDS = [
   { key: "name", label: "Name", type: "text", default: "Station" },
   _.assign({ key: "latitude", label: "Latitude", type: "number", min: -90, max: 90, default: 0 }, ANGLE),
   _.assign({ key: "longitude", label: "Longitude", type: "number", min: -180, max: 180, default: 0 }, ANGLE),
-  _.assign({ key: "min_elevation_angle", label: "Min. elevation", type: "number", min: 0, max: 90, default: 5 }, ANGLE),
+  { key: "elevation", label: "Ground elevation (above the ellipsoid)", type: "number", unit: "m", step: "any", default: 0 },
+  _.assign({ key: "min_elevation_angle", label: "Min. elevation angle", type: "number", min: 0, max: 90, default: 5 }, ANGLE),
   { key: "min_access_time", label: "Min. access", type: "duration", unit: "s", min: 0, step: "any", default: 0 }
 ];
 

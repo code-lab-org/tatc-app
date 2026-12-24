@@ -519,7 +519,14 @@ export const ANALYSES = {
         note: "Statistics of each point over the analysis period." + responseNote(eventResponse, "latency"),
         summary: result.summary ? function(container) { renderLatencySummary(container, result.summary); } : null,
         onCompare: onCompare,
-        extras: [{
+        extras: (result.summary && result.summary.stations ? [{
+          label: "Stations CSV",
+          filename: "latency-stations.csv",
+          columns: ["ground_station", "contacts", "duration_s", "mean_duration_s", "mean_gap_s", "longest_gap_s"],
+          rows: _.map(result.summary.stations, function(s) {
+            return [s.name, s.contacts, s.duration, s.mean_duration, s.mean_gap, s.longest_gap];
+          })
+        }] : []).concat([{
           label: "Contacts CSV",
           filename: "latency-contacts.csv",
           columns: ["satellite", "ground_station", "start", "end", "duration_s"],
@@ -533,7 +540,7 @@ export const ANALYSES = {
               end === null ? "" : (end - start).toFixed(1)
             ];
           })
-        }]
+        }])
       });
     }
   },

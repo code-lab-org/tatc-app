@@ -55,6 +55,27 @@ function openStationDialog() {
   $("#station-dialog").modal("show");
 }
 
+// Adds stations to the design (or replaces its stations with them), renaming
+// those whose names are taken, and leaving out those it already has (with
+// the same name and position). Returns the number added.
+export function addStations(stations, replace) {
+  if (replace) {
+    design.stations.splice(0);
+  }
+  const added = _.differenceWith(stations, design.stations, function(a, b) {
+    return a.name == b.name && Number(a.latitude) == Number(b.latitude) && Number(a.longitude) == Number(b.longitude);
+  });
+  _.forEach(added, function(station) {
+    design.stations.push(_.assign({}, station, {
+      name: uniqueName(station.name, _.map(design.stations, "name"), "Station")
+    }));
+  });
+  selectedStation = -1;
+  renderStations();
+  saveDesign();
+  return added.length;
+}
+
 // --- Target points ---
 
 let selectedTarget = -1;

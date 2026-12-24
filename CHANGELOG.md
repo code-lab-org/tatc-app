@@ -11,6 +11,13 @@ by `__version__` in `src/tatc_app/__init__.py`.
 
 ### Added
 
+- Ground station catalog: the Latency analysis adds stations of the ground
+  networks of the TAT-C system catalog (NASA's Near Earth Network, NOAA's
+  stations, and those of commercial services), which `GET /catalog/networks`
+  lists. Stations have a ground elevation.
+- Latency results give the contacts with each ground station (`stations` of
+  their summary): their number, total and mean duration, and the longest and
+  mean time between them.
 - Event response time of coverage, coincidence, and latency analyses
   (`eventResponse` of their requests): the time from an event, equally likely
   to begin at any time of the analysis period, to the next observation (or
