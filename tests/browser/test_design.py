@@ -11,6 +11,7 @@ from .helpers import (
     close_dialog,
     open_analysis_tab,
     run_analysis,
+    set_checked,
     set_value,
     wait_for_dialog,
     wait_for_requests,
@@ -51,6 +52,10 @@ def edit_satellite(page):
 
     if "active" not in (page.get_attribute("#nav-design-tab", "class") or ""):
         page.click("#nav-design-tab")
+    # the forms need no globe: drawing the paths and footprints of hundreds of
+    # satellites (of streets of coverage) takes seconds a frame without a GPU
+    for option in ("#display-path", "#display-footprint"):
+        set_checked(page, option, False)
     return edit
 
 
