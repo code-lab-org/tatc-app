@@ -25,6 +25,7 @@ from tatc_app.generation.router import router as generation_router
 from tatc_app.latency.router import router as latency_router
 from tatc_app.library.router import designs_router, runs_router
 from tatc_app.overflight.router import router as overflight_router
+from tatc_app.sizing.router import router as sizing_router
 from tatc_app.swaths.router import router as swaths_router
 from tatc_app.system_catalog.router import router as system_catalog_router
 from tatc_app.tracking.router import router as tracking_router
@@ -71,6 +72,7 @@ for router, prefix in [
     (cesium_router, "/cesium"),
     (generation_router, "/generate"),
     (validation_router, "/validate"),
+    (sizing_router, "/size"),
     (overflight_router, "/analyze"),
     (tracking_router, "/analyze"),
     (swaths_router, "/analyze"),

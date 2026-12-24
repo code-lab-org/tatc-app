@@ -56,6 +56,13 @@ Coverage and latency results also summarize the region: the share of it
 observed (or downlinked), distributions of revisit (or latency) times, and the
 share observed over time, weighting points by the area each represents.
 
+Spacecraft sizing (`POST /size/spacecraft`) is a first check that the
+satellites of a design are feasible: the propellant to hold their orbits against
+drag and leave them after their life, their launch mass, solar arrays, and
+battery, and how long their orbits last. It follows from what is known of each
+spacecraft (such as its dry mass, drag area, and propulsion) and assumptions
+common to the design, and responds at once.
+
 Signed-in users save designs and analysis runs to their account (in a SQLite
 database on the server): a saved run keeps its request, its design, and the
 summary of its results, with the version of TAT-C that gave them, so runs of
@@ -116,6 +123,7 @@ and response bodies.
 | `GET /generate/countries` | List the countries available as regions |
 | `POST /generate/region` | Get the outline of a region (GeoJSON) to display it |
 | `POST /validate/space-system` | Validate a satellite or constellation and summarize its members |
+| `POST /size/spacecraft` | Size the spacecraft of satellites and constellations: propellant, mass, power, and orbit lifetime |
 | `GET /catalog/systems`, `POST /catalog/systems/{system_id}/build` | List and build satellite systems of the TAT-C system catalog |
 | `GET /catalog/networks` | List ground station networks of the TAT-C system catalog, with their stations |
 | `GET /catalog/relays` | List data relays of the TAT-C system catalog |

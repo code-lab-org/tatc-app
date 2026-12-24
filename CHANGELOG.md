@@ -11,6 +11,13 @@ by `__version__` in `src/tatc_app/__init__.py`.
 
 ### Added
 
+- Spacecraft sizing of a design (`POST /size/spacecraft`, and Sizing on the
+  Design tab): the propellant, launch mass, velocity budget, and orbit lifetime
+  of each satellite, with its solar arrays and battery if assumed, and whether
+  its orbit lasts its life and decays in time after it. A new tab of the
+  satellite dialog sets what is known of a spacecraft (its masses, power, design
+  life, drag area, and propulsion), and instruments have a mass and power. The
+  assumptions common to all satellites are saved with the design.
 - Data volumes of latency analyses (`dataFlow` of their requests): latency given
   the data that satellites generate and store, the rates of their links, and the
   antennas of ground stations and relays, rather than the timing of contacts

@@ -294,7 +294,9 @@ const COMMON_INSTRUMENT_FIELDS = [
   { key: "req_target_sunlit", label: "Target", type: "select", default: null, options: SUNLIT_OPTIONS, group: "lighting" },
   { key: "req_self_sunlit", label: "Satellite", type: "select", default: null, options: SUNLIT_OPTIONS, group: "lighting" },
   _.assign({ key: "min_target_solar_elevation", label: "Min. solar elev.", type: "number", min: -90, max: 90, optional: true, group: "lighting" }, ANGLE),
-  _.assign({ key: "max_target_solar_elevation", label: "Max. solar elev.", type: "number", min: -90, max: 90, optional: true, group: "lighting" }, ANGLE)
+  _.assign({ key: "max_target_solar_elevation", label: "Max. solar elev.", type: "number", min: -90, max: 90, optional: true, group: "lighting" }, ANGLE),
+  { key: "resources.mass", label: "Mass", type: "number", unit: "kg", min: 0, step: "any", optional: true, placeholder: "none", group: "resources", help: "Mass of the instrument, by a share of which to size a spacecraft without a dry mass (see Sizing)" },
+  { key: "resources.power", label: "Power", type: "number", unit: "W", min: 0, step: "any", optional: true, placeholder: "none", group: "resources", help: "Power the instrument uses, for spacecraft sizing" }
 ];
 
 export const INSTRUMENT_SPECS = {
@@ -497,6 +499,100 @@ export const DATA_FIELDS = [
     showIf: function(system) { return !hasSimpleTransmitters(system); }
   }
 ];
+
+// --- Spacecraft sizing ---
+
+// What is known of a spacecraft (of each satellite, of a constellation), from
+// which to size it.
+export const SPACECRAFT_FIELDS = [
+  { key: "resources.dry_mass", label: "Dry mass", type: "number", unit: "kg", min: 0, step: "any", optional: true, placeholder: "none", help: "Mass without propellant" },
+  { key: "resources.launch_mass", label: "Launch mass", type: "number", unit: "kg", min: 0, step: "any", optional: true, placeholder: "sized", help: "Mass with propellant, which the propellant needed must fit. Blank to add the propellant to the dry mass" },
+  { key: "resources.power", label: "Power", type: "number", unit: "W", min: 0, step: "any", optional: true, placeholder: "none", help: "Power of the whole spacecraft" },
+  { key: "resources.design_life", label: "Design life", type: "number", unit: "years", min: 0, max: 100, step: "any", optional: true, placeholder: "none" },
+  { key: "resources.drag_area", label: "Drag area", type: "number", unit: "m²", min: 0, step: "any", optional: true, placeholder: "none", help: "Mean area facing the flow of air along the orbit" },
+  { key: "resources.drag_coefficient", label: "Drag coefficient", type: "number", min: 0, step: "any", optional: true, placeholder: "2.2" },
+  { key: "resources.specific_impulse", label: "Specific impulse", type: "number", unit: "s", min: 0, step: "any", optional: true, placeholder: "no propulsion", help: "Of its propulsion, which holds its orbit against drag and disposes of it" }
+];
+
+function getPowerSystem(sizing) {
+  return _.get(sizing, "assumptions.power_system");
+}
+
+function powerSystemField(key, label, unit, options) {
+  return _.assign({
+    key: "assumptions.power_system." + key, label: label, type: "number", unit: unit, min: 0, step: "any",
+    optional: true, placeholder: "required", showIf: getPowerSystem
+  }, options);
+}
+
+// The assumptions by which to size every spacecraft of a design: an object of
+// their `start` and `assumptions` (of the TAT-C library's SpacecraftSizing).
+export const SIZING_FIELDS = [
+  { key: "start", label: "Start of life (UTC)", type: "datetime", optional: true, help: "Blank for the epoch of each orbit. Matters only for a solar cycle, and to size solar arrays" },
+  {
+    key: "assumptions.activity", label: "Solar activity", type: "select",
+    options: [
+      { value: "low", label: "Low" }, { value: "moderate", label: "Moderate" }, { value: "high", label: "High" },
+      { value: "cycle", label: "Solar cycle" }
+    ],
+    help: "Sets the density of the upper atmosphere. The cycle varies from low to high over 11 years, from a minimum in December 2019",
+    get: function(sizing) {
+      const activity = _.get(sizing, "assumptions.activity", "moderate");
+      return _.isObject(activity) ? "cycle" : activity;
+    },
+    set: function(sizing, activity) {
+      _.set(sizing, "assumptions.activity", activity == "cycle" ? {} : activity);
+    }
+  },
+  {
+    key: "assumptions.disposal", label: "Leave orbit after life", type: "select",
+    options: [{ value: 25, label: "Within 25 years" }, { value: 5, label: "Within 5 years" }, { value: null, label: "No rule" }],
+    help: "Longest time in orbit after the design life, below 2,000 km: 25 years by the international guideline (IADC, ISO 24113), or 5 by the rule of the US FCC and ESA's Zero Debris approach",
+    get: function(sizing) {
+      const disposal = _.get(sizing, "assumptions.disposal");
+      return disposal === null ? null : _.get(disposal, "limit", 25);
+    },
+    set: function(sizing, limit) {
+      _.set(sizing, "assumptions.disposal", limit === null ? null : { limit: limit });
+    }
+  },
+  { key: "assumptions.injection_altitude", label: "Launch altitude", type: "number", unit: "km", scale: 1000, min: 0, step: "any", optional: true, placeholder: "of its orbit", help: "Altitude at which the launch releases satellites, from which their propulsion reaches their orbit" },
+  { key: "assumptions.other_delta_v", label: "Other maneuvers", type: "number", unit: "m/s", min: 0, step: "any", optional: true, placeholder: "0", help: "Velocity of other maneuvers, such as avoiding collisions" },
+  { key: "assumptions.margin", label: "Velocity margin", type: "number", unit: "%", scale: 0.01, min: 0, step: "any", optional: true, placeholder: "0" },
+  {
+    key: "assumptions.power_system", label: "Solar arrays and battery", type: "select", span: 2,
+    options: [{ value: false, label: "Not sized" }, { value: true, label: "Sized" }],
+    get: function(sizing) { return Boolean(getPowerSystem(sizing)); },
+    set: function(sizing, sized) {
+      if (sized) {
+        _.set(sizing, "assumptions.power_system", {});
+      } else {
+        _.unset(sizing, "assumptions.power_system");
+      }
+    }
+  },
+  powerSystemField("efficiency", "Array efficiency", "%", { scale: 0.01, max: 100, group: "arrays" }),
+  powerSystemField("specific_power", "Array power", "W/kg", { group: "arrays", help: "Power of the arrays facing the sun at the start of life, per mass" }),
+  powerSystemField("degradation", "Array loss", "%/year", { scale: 0.01, max: 99, placeholder: "0", group: "arrays", help: "Share of the arrays' power lost each year" }),
+  powerSystemField("specific_energy", "Battery energy", "Wh/kg", { group: "battery" }),
+  powerSystemField("depth_of_discharge", "Battery discharge", "%", { scale: 0.01, max: 100, group: "battery", help: "Share of the battery's capacity used in an eclipse" })
+];
+
+// The assumptions that stand in for values satellites do not give.
+export const SIZING_DEFAULT_FIELDS = [
+  { key: "assumptions.design_life", label: "Design life", type: "number", unit: "years", min: 0, max: 100, step: "any", optional: true, placeholder: "none" },
+  { key: "assumptions.specific_impulse", label: "Specific impulse", type: "number", unit: "s", min: 0, step: "any", optional: true, placeholder: "no propulsion" },
+  { key: "assumptions.ballistic_coefficient", label: "Mass per drag area", type: "number", unit: "kg/m²", min: 0, step: "any", optional: true, placeholder: "none", help: "Ballistic coefficient: the dry mass over the drag area times its drag coefficient, in place of a drag area" },
+  { key: "assumptions.payload_mass_fraction", label: "Instruments' mass", type: "number", unit: "%", scale: 0.01, min: 0, max: 100, step: "any", optional: true, placeholder: "none", group: "payload", help: "Share of the dry mass that is its instruments', by which to size a dry mass (and the power system adds to it)" },
+  { key: "assumptions.payload_power_fraction", label: "Instruments' power", type: "number", unit: "%", scale: 0.01, min: 0, max: 100, step: "any", optional: true, placeholder: "none", group: "payload", help: "Share of the power that its instruments use, by which to size a power" }
+];
+
+// Gets the labels of the fields of a power system that are required, but blank.
+export function missingPowerSystemFields(sizing) {
+  return _.map(_.filter(SIZING_FIELDS, function(field) {
+    return field.placeholder == "required" && field.showIf(sizing) && _.get(sizing, field.key) === undefined;
+  }), "label");
+}
 
 // --- Data relays ---
 
@@ -896,7 +992,7 @@ export function changeInstrumentType(instrument, type) {
   const next = createDefault(spec, type);
   next.name = instrument.name || "Default";
   _.forEach(specKeys(spec), function(key) {
-    if (instrument[key] !== undefined && _.find(COMMON_INSTRUMENT_FIELDS, { key: key })) {
+    if (instrument[key] !== undefined && _.includes(specKeys({ fields: COMMON_INSTRUMENT_FIELDS }), key)) {
       next[key] = instrument[key];
     }
   });

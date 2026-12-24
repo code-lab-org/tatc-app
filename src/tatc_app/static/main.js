@@ -14,6 +14,7 @@ import { setupPreview } from "./preview.js";
 import { cancelRegionGrid, generateRegionGrid, gridPoints, regionOutline, setupRegion } from "./region.js";
 import { setupSatelliteDialog } from "./satellite-dialog.js";
 import { addTarget, renderStations, setupSites } from "./sites.js";
+import { setupSizing } from "./sizing.js";
 import { setupStationCatalog } from "./station-catalog.js";
 import { comparisonChart, coverageChart, histogramChart } from "./summary.js";
 import { COVERAGE_TERMS } from "./terms.js";
@@ -23,6 +24,7 @@ $(function() {
   setupDisplay();
   setupDesignState();
   setupSatelliteDialog();
+  setupSizing();
   setupFilter();
   setupCatalog();
   setupPreview();
