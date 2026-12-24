@@ -4,7 +4,7 @@
 
 import { ANALYSES } from "./analysis-types.js";
 import { getAnalysisType } from "./analysis.js";
-import { formatError, isMapPicking, latestRequests, postJson, startMapPick, stopMapPick } from "./index.js";
+import { formatError, isMapPicking, latestRequests, onSignedIn, postJson, startMapPick, stopMapPick } from "./index.js";
 import { viewer } from "./viewer.js";
 
 // vertices (Cartesian3) of a custom region, and its polygon on the map
@@ -21,15 +21,21 @@ const gridCellOutlines = viewer.scene.primitives.add(new Cesium.PolylineCollecti
 export const regionOutline = new Cesium.CustomDataSource("region-outline");
 viewer.dataSources.add(regionOutline);
 let outlineDrawn = false;
+
+// the countries available as regions: {code, name, area}
+let countries = [];
 const outlineRequests = latestRequests();
 
+// the one country that reaches a pole
+const ANTARCTICA = "ATA";
+
 // Gets the type of the edges of cells in the region: geodesic for global
-// regions (rhumb lines cannot reach the poles), and rhumb lines otherwise.
+// (and polar) regions (rhumb lines cannot reach the poles), and rhumb lines otherwise.
 export function getArcType() {
   const type = $("#region-type").val();
   const latMin = Number($("#region-latitude-min").val());
   const latMax = Number($("#region-latitude-max").val());
-  if (type == "global" || (type == "latitude" && (latMin <= -90 || latMax >= 90))) {
+  if (type == "global" || type == ANTARCTICA || (type == "latitude" && (latMin <= -90 || latMax >= 90))) {
     return Cesium.ArcType.GEODESIC;
   }
   return Cesium.ArcType.RHUMB;
@@ -185,7 +191,8 @@ function outlineRuns(geometry) {
       let run = [];
       _.forEach(ring, function(vertex, i) {
         const previous = ring[i - 1];
-        if (previous && Math.abs(vertex[0]) == 180 && previous[0] == vertex[0]) {
+        // (longitudes of countries are not quite 180 degrees)
+        if (previous && Math.abs(vertex[0]) > 180 - 1e-9 && Math.abs(previous[0] - vertex[0]) < 1e-9) {
           if (run.length > 1) {
             runs.push(run);
           }
@@ -238,13 +245,24 @@ function drawRegionOutline() {
     });
 }
 
+// Gets the positions of the vertices of a ring of [longitude, latitude] pairs,
+// without repeated ones: Cesium stops rendering for a ring that starts and
+// ends at a pole, where vertices of any longitude are in the same position.
+function ringPositions(ring) {
+  const positions = Cesium.Cartesian3.fromDegreesArray(_.flatten(
+    _.map(ring, function(c) { return [c[0], c[1]]; })
+  ));
+  return _.filter(positions, function(position, i) {
+    // (the first vertex follows the last)
+    return !Cesium.Cartesian3.equalsEpsilon(position, positions[(i || positions.length) - 1], 0, 1e-3);
+  });
+}
+
 // Adds cell polygons (GeoJSON features) as ground primitives (with edges of
 // an arc type) and outlines (if a collection is given).
 export function addCellPrimitives(features, collection, outlines, arcType, colorFunction) {
   const instances = _.map(features, function(feature, i) {
-    const vertices = Cesium.Cartesian3.fromDegreesArray(_.flatten(
-      _.map(feature.geometry.coordinates[0], function(c) { return [c[0], c[1]]; })
-    ));
+    const vertices = ringPositions(feature.geometry.coordinates[0]);
     if (outlines) {
       outlines.add({
         positions: vertices,
@@ -282,6 +300,40 @@ export function cancelRegionGrid() {
   clearRegionGrid();
 }
 
+// Describes a grid without points: the region is smaller than the distance
+// between them, as countries often are.
+function describeEmptyGrid() {
+  const text = "No points of the grid are in the region, so analyses have no results. Edit the region and grid to reduce the distance between points";
+  const country = _.find(countries, { code: $("#region-type").val() });
+  return text + (country ? " (for example, to " + suggestDistance(country.area) + " km)." : ".");
+}
+
+// Suggests a distance (km, to one digit) between points that gives a few
+// dozen in an area (square meters), but is not too short to generate a
+// Fibonacci lattice, which covers the globe.
+function suggestDistance(area) {
+  const distance = Math.sqrt(area / 50) / 1000;
+  const unit = Math.pow(10, Math.floor(Math.log10(distance)));
+  return Math.max(Math.floor(distance / unit) * unit, 20);
+}
+
+// Lists the countries available as regions, keeping the one selected.
+function loadCountries() {
+  if (countries.length) {
+    return;
+  }
+  $.getJSON("/generate/countries").done(function(result) {
+    countries = result;
+    const selected = $("#region-type").val();
+    $("#region-countries").empty().append(_.map(countries, function(country) {
+      return $("<option>").val(country.code).text(country.name);
+    }));
+    $("#region-type").val(selected);
+  }).fail(function(xhr) {
+    $("#grid-error").text("The countries did not load: " + formatError(xhr)).show();
+  });
+}
+
 const gridRequests = latestRequests();
 export function generateRegionGrid() {
   const isLatest = gridRequests.start();
@@ -302,6 +354,9 @@ export function generateRegionGrid() {
           pixelSize: 4
         });
       });
+      if (pointsResponse[0].features.length == 0) {
+        $("#grid-error").text(describeEmptyGrid()).show();
+      }
       addCellPrimitives(cellsResponse[0].features, gridCells, gridCellOutlines, arcType, function() {
         return Cesium.Color.DODGERBLUE.withAlpha(0.15);
       });
@@ -433,5 +488,6 @@ export function setupRegion() {
   });
   $("#region-generate").click(generateRegionGrid);
   $("#region-dialog").on("hidden.bs.modal", refreshRegion);
+  onSignedIn(loadCountries);
   changeRegionType();
 }

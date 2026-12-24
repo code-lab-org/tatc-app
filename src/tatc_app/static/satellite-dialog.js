@@ -5,7 +5,7 @@
 import { chosenInstrumentColors, defaultInstrumentColor, design, notifyDesignChange, renderSatelliteList, selectedSatellite, validateItem, validateSystem } from "./design-state.js";
 import { formatError, formatNumber, latestRequests, uniqueName } from "./index.js";
 import { elementsToOmm } from "./omm.js";
-import { changeInstrumentType, changeType, createDefault, createInstrument, INSTRUMENT_SPECS, instrumentType, ORBIT_SPECS, PLATFORM_SPECS, renderFields, specKeys, specOf } from "./schemas.js";
+import { ATTITUDE_SPECS, changeAttitudeType, changeInstrumentType, changeType, createDefault, createInstrument, INSTRUMENT_SPECS, instrumentType, isSizedByElevation, ORBIT_SPECS, PLATFORM_SPECS, renderFields, specKeys, specOf } from "./schemas.js";
 
 // The satellite being edited (null when the dialog is closed): {item,
 // system, color, instrumentColors, instrument, revision}, with a copy of the
@@ -85,15 +85,29 @@ function renderSatelliteForm() {
         delete system.seam_spacing;
       }
       renderSatelliteForm();
+    } else if (key == "footprint") {
+      renderSatelliteForm();
     }
+    dropDerivedSwath();
     formChanged();
   });
   renderOrbitForm();
   renderInstrumentForm();
+  renderAttitudeForm();
   updateSatelliteJson();
-  const known = ["type", "name", "orbit", "instruments"].concat(specKeys(spec));
+  const known = ["type", "name", "orbit", "instruments", "attitude"].concat(specKeys(spec));
   const extra = _.difference(_.keys(system), known);
   $("#satellite-extra").text(extra.length ? "Also set in JSON: " + extra.join(", ") + "." : "");
+}
+
+// Removes the swath width of a streets-of-coverage constellation sized by an
+// elevation angle (as TAT-C writes both), which no longer agrees with the
+// angle once it or the altitude changes: it follows from them.
+function dropDerivedSwath() {
+  const system = satelliteEditor.system;
+  if (system.type == "soc" && isSizedByElevation(system)) {
+    delete system.swath_width;
+  }
 }
 
 function renderOrbitForm() {
@@ -114,7 +128,10 @@ function renderOrbitForm() {
   $("#query-celestrak").toggle(orbitType == "tle" || orbitType == "gp");
   // the orbit's fields are mostly short (angles and altitudes), so they are
   // packed four to a row
-  renderFields($("#orbit-fields"), specOf(ORBIT_SPECS, orbitType).fields, system.orbit, formChanged, 4);
+  renderFields($("#orbit-fields"), specOf(ORBIT_SPECS, orbitType).fields, system.orbit, function() {
+    dropDerivedSwath();
+    formChanged();
+  }, 4);
 }
 
 function renderInstrumentForm() {
@@ -144,6 +161,34 @@ function renderInstrumentForm() {
     formChanged();
   }, 4);
   renderInstrumentColor();
+}
+
+function renderAttitudeForm() {
+  const attitude = satelliteEditor.system.attitude;
+  const type = attitude ? attitude.type || "attitude" : "";
+  const select = $("#attitude-type");
+  select.find("option.json-only").remove();
+  if (attitude) {
+    selectType(select, type, ATTITUDE_SPECS);
+  } else {
+    select.val("");
+  }
+  const spec = attitude ? specOf(ATTITUDE_SPECS, type) : { fields: [] };
+  renderFields($("#attitude-fields"), spec.fields, attitude, formChanged, 4);
+  $("#attitude-targets").toggle(type == "target");
+  $("#attitude-design-targets").prop("disabled", design.targets.length == 0);
+  // (a type without a form is all JSON)
+  const extra = ATTITUDE_SPECS[type]
+    ? _.filter(_.difference(_.keys(attitude), ["type"].concat(specKeys(spec))), function(key) { return attitude[key] !== null; })
+    : [];
+  $("#attitude-extra").text(extra.length ? "Also set in JSON: " + extra.join(", ") + " (profiles override the angles above)." : "");
+}
+
+// Points the edited satellite at the target points of the design.
+function useDesignTargets() {
+  satelliteEditor.system.attitude.targets = _.map(design.targets, function(target) {
+    return _.pick(target, ["latitude", "longitude"]);
+  });
 }
 
 // Shows the color of the selected instrument: its chosen color, or the
@@ -354,6 +399,10 @@ export function setupSatelliteDialog() {
     $("#instrument-type").append($("<option>").val(type).text(spec.label));
   });
 
+  _.forEach(ATTITUDE_SPECS, function(spec, type) {
+    $("#attitude-type").append($("<option>").val(type).text(spec.label));
+  });
+
   $("#satellite-name").on("input change", function() {
     satelliteEditor.system.name = $(this).val();
     formChanged();
@@ -384,6 +433,19 @@ export function setupSatelliteDialog() {
     const type = $(this).val();
     satelliteEditor.system.orbit = createDefault(specOf(ORBIT_SPECS, type), type);
     renderOrbitForm();
+    formChanged();
+  });
+  $("#attitude-type").on("change", function() {
+    changeAttitudeType(satelliteEditor.system, $(this).val());
+    if ($(this).val() == "target") {
+      useDesignTargets();
+    }
+    renderAttitudeForm();
+    formChanged();
+  });
+  $("#attitude-design-targets").click(function() {
+    useDesignTargets();
+    renderAttitudeForm();
     formChanged();
   });
   $("#instruments").on("change", function() {
@@ -425,7 +487,8 @@ export function setupSatelliteDialog() {
     }
   });
 
-  // the form is split into tabs (general, orbit, and instruments): leaving
+  // the form is split into tabs (general, orbit,
+  // instruments, and attitude): leaving
   // the JSON tab for any of them applies its changes, if valid
   $("#satellite-json-tab").on("show.bs.tab", updateSatelliteJson);
   $("#satellite-json-tab").on("hide.bs.tab", function(e) {

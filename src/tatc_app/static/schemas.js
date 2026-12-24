@@ -6,7 +6,7 @@
 //   key:      property path in the schema object (e.g. "ascending_node.time")
 //   label:    form label
 //   type:     number | integer | text | select | checkbox | datetime | time |
-//             duration | tle | omm | note
+//             duration | durations | points | tle | omm | note
 //   unit:     unit displayed in the form
 //   scale:    SI value per form unit (default 1), e.g. 1000 for km -> m
 //   min, max, step: input constraints (form units)
@@ -15,6 +15,11 @@
 //   options:  for selects, a list of {value, label} (values may be any JSON)
 //   showIf:   optional function(object) to show the field conditionally
 //   help:     optional tooltip
+//   get, set: for selects, optional functions get(object) and
+//             set(object, value) of a choice that is not a property itself
+//
+// Durations are lists of numbers, and points one "latitude, longitude" (and
+// optionally elevation, in meters) a line.
 //
 // Specs with `jsonOnly` have no form: their objects are edited in the JSON
 // tab of the satellite dialog.
@@ -96,6 +101,18 @@ export const ORBIT_SPECS = {
       TA_FIELD
     ]
   },
+  precessing: {
+    label: "Precessing (drifting local time)",
+    fields: [
+      EPOCH_FIELD,
+      { key: "mean_altitude", label: "Altitude", type: "number", unit: "km", scale: 1000, min: 0, step: "any", default: 500e3 },
+      { key: "equator_crossing_time", label: "Equator crossing", type: "time", default: "10:30:00", help: "Local solar time of the equator crossing at the epoch" },
+      { key: "equator_crossing_ascending", label: "Direction", type: "select", default: true, options: [{ value: true, label: "Ascending" }, { value: false, label: "Descending" }] },
+      { key: "local_time_period", label: "Drift period", type: "duration", unit: "days", scale: 86400, min: 0, step: "any", default: 90 * 86400, help: "Time for the local time of the equator crossing to drift through 24 hours, which sets the inclination" },
+      { key: "local_time_drift", label: "Drift", type: "select", default: "earlier", options: [{ value: "earlier", label: "Earlier" }, { value: "later", label: "Later" }], help: "Local times drift earlier for inclinations below that of a sun-synchronous orbit, and later above it" },
+      TA_FIELD
+    ]
+  },
   keplerian: {
     label: "Keplerian",
     fields: [
@@ -151,6 +168,12 @@ export const ORBIT_SPECS = {
 };
 const ALL_ORBITS = _.keys(ORBIT_SPECS);
 
+// Whether the footprints of a streets-of-coverage constellation are sized by
+// a minimum elevation angle (from which its swath width follows).
+export function isSizedByElevation(system) {
+  return _.isNumber(system.min_elevation_angle);
+}
+
 export const PLATFORM_SPECS = {
   satellite: { label: "Satellite", orbits: ALL_ORBITS, fields: [] },
   walker: {
@@ -160,6 +183,7 @@ export const PLATFORM_SPECS = {
       { key: "configuration", label: "Configuration", type: "select", default: "delta", options: [{ value: "delta", label: "Delta" }, { value: "star", label: "Star" }] },
       { key: "number_satellites", label: "Satellites", type: "integer", min: 1, default: 4 },
       { key: "number_planes", label: "Planes", type: "integer", min: 1, default: 2 },
+      { key: "distribution", label: "Uneven planes", type: "select", default: "fill", options: [{ value: "fill", label: "Fill each plane in turn" }, { value: "spread", label: "Spread over every plane" }], help: "If satellites do not divide evenly among planes: 5 satellites in 4 planes are 2 + 2 + 1 + 0 if filled in turn, or 2 + 1 + 1 + 1 if spread" },
       { key: "relative_spacing", label: "Relative spacing", type: "integer", min: 0, default: 0, help: "Walker phasing parameter (less than the number of planes)" },
       _.assign({ key: "seam_spacing", label: "Seam spacing", type: "number", min: 0, max: 180, optional: true, showIf: function(o) { return o.configuration == "star"; }, help: "Blank for uniform spacing" }, ANGLE)
     ]
@@ -171,6 +195,14 @@ export const PLATFORM_SPECS = {
       { key: "number_satellites", label: "Satellites", type: "integer", min: 1, default: 2 },
       { key: "interval", label: "Interval", type: "duration", unit: "min", scale: 60, min: 0, step: "any", default: 600 },
       { key: "repeat_ground_track", label: "Repeat ground track", type: "checkbox", default: true }
+    ]
+  },
+  common_ground_track: {
+    label: "Common Ground Track Constellation",
+    orbits: ALL_ORBITS,
+    fields: [
+      { key: "delays", label: "Delays", type: "durations", unit: "min", scale: 60, default: [0, 600, 1800], help: "Time by which each satellite trails the orbit along its ground track, separated by commas (0 for a satellite in the orbit itself)" },
+      { type: "note", label: "One satellite for each delay. Unlike those of a train, delays may be uneven. On a repeat ground track orbit, each satellite sees any place at the times of the others, shifted by their delays." }
     ]
   },
   mog: {
@@ -187,9 +219,69 @@ export const PLATFORM_SPECS = {
     label: "Streets of Coverage (SOC) Constellation",
     orbits: ["circular"],
     fields: [
-      { key: "swath_width", label: "Swath width", type: "number", unit: "km", scale: 1000, min: 0, step: "any", default: 2000e3 },
+      {
+        key: "footprint", label: "Footprint", type: "select",
+        options: [{ value: "swath", label: "By swath width" }, { value: "elevation", label: "By elevation angle" }],
+        help: "Size footprints by their width, or by the lowest elevation angle at which the ground sees a satellite",
+        get: function(o) { return isSizedByElevation(o) ? "elevation" : "swath"; },
+        set: function(o, value) {
+          delete o.swath_width;
+          delete o.min_elevation_angle;
+          if (value == "elevation") {
+            o.min_elevation_angle = 10;
+          } else {
+            o.swath_width = 2000e3;
+          }
+        }
+      },
+      { key: "swath_width", label: "Swath width", type: "number", unit: "km", scale: 1000, min: 0, step: "any", default: 2000e3, showIf: function(o) { return !isSizedByElevation(o); } },
+      _.assign({ key: "min_elevation_angle", label: "Min. elevation angle", type: "number", min: 0, max: 89.9, showIf: isSizedByElevation, help: "Lowest elevation angle at which the ground sees a satellite, such as that of user terminals" }, ANGLE),
       { key: "packing_distance", label: "Packing distance", type: "number", min: 0.01, max: 1, step: "any", default: 1, help: "Fraction of the footprint diameter between satellites" },
       { key: "polar", label: "Pattern", type: "select", default: null, options: [{ value: null, label: "Automatic" }, { value: true, label: "Polar" }, { value: false, label: "Inclined" }] }
+    ]
+  }
+};
+
+// Attitudes of a satellite's body (or of each member's), which rotate the
+// views of its pointed and conical instruments.
+const VELOCITY_FRAME_FIELD = {
+  key: "velocity_frame", label: "Forward direction", type: "select", default: "earth_fixed",
+  options: [{ value: "earth_fixed", label: "Along the ground track" }, { value: "inertial", label: "Along the orbit plane" }],
+  help: "Along the ground track for a yaw-steered satellite, or along the orbit plane for one without yaw steering"
+};
+const YAW_FIELD = _.assign({ key: "yaw_angle", label: "Yaw", type: "number", min: -180, max: 180, default: 0, help: "About the nadir axis: positive turns the front to the left (180 to fly backward)" }, ANGLE);
+const MAX_OFF_NADIR_FIELD = _.assign({ key: "max_off_nadir_angle", label: "Max. off-nadir", type: "number", min: 0.1, max: 89.9 }, ANGLE);
+
+export const ATTITUDE_SPECS = {
+  attitude: {
+    label: "Fixed angles",
+    fields: [
+      _.assign({ key: "roll_angle", label: "Roll", type: "number", min: -180, max: 180, default: 0, help: "Positive tilts the view to the left of the direction of motion" }, ANGLE),
+      _.assign({ key: "pitch_angle", label: "Pitch", type: "number", min: -180, max: 180, default: 0, help: "Positive tilts the view forward" }, ANGLE),
+      YAW_FIELD,
+      VELOCITY_FRAME_FIELD,
+      { type: "note", label: "Angles that vary along the orbit, and intervals without observations, are edited in the JSON tab." }
+    ]
+  },
+  target: {
+    label: "Point at targets",
+    fields: [
+      { key: "targets", label: "Targets (latitude, longitude; one a line)", type: "points", default: [] },
+      _.assign({}, MAX_OFF_NADIR_FIELD, { default: 30, help: "Largest angle from nadir at which the satellite points at a target" }),
+      YAW_FIELD,
+      VELOCITY_FRAME_FIELD,
+      { type: "note", label: "Points at the target closest to nadir, and otherwise at nadir. Turns are instant: the time to slew is not modeled. Fields of regard should reach the maximum off-nadir angle." }
+    ]
+  },
+  glint: {
+    label: "Follow the sun glint",
+    fields: [
+      _.assign({}, MAX_OFF_NADIR_FIELD, { default: 60, help: "Largest angle from nadir at which the satellite points toward the glint" }),
+      _.assign({ key: "offset_angle", label: "Offset", type: "number", min: 0, max: 89.9, default: 0, help: "Angle by which to point short of the glint, toward nadir" }, ANGLE),
+      _.assign({ key: "min_solar_elevation", label: "Min. solar elev.", type: "number", min: 0, max: 89.9, default: 0, help: "Lowest solar elevation at the glint at which to point at it" }, ANGLE),
+      YAW_FIELD,
+      VELOCITY_FRAME_FIELD,
+      { type: "note", label: "Points at the reflection of the Sun (the specular point) and, where it is out of reach, at nadir. Fields of regard should reach the maximum off-nadir angle." }
     ]
   }
 };
@@ -305,6 +397,33 @@ function parseDuration(value) {
   return match[1] ? -seconds : seconds;
 }
 
+// Parses a list of numbers separated by commas or spaces.
+function parseNumbers(text) {
+  return _.map(_.filter(String(text).split(/[\s,;]+/), Boolean), function(part) {
+    const number = Number(part);
+    if (!isFinite(number)) {
+      throw new Error("Not a number: " + part);
+    }
+    return number;
+  });
+}
+
+// Parses points, each a line of its latitude, longitude, and (optional)
+// elevation.
+function parsePoints(text) {
+  const lines = _.filter(_.map(String(text).split(/\r?\n/), _.trim), Boolean);
+  return _.map(lines, function(line) {
+    const numbers = parseNumbers(line);
+    if (numbers.length < 2 || numbers.length > 3) {
+      throw new Error("Not a latitude and longitude: " + line);
+    }
+    if (Math.abs(numbers[0]) > 90 || Math.abs(numbers[1]) > 180) {
+      throw new Error("Latitudes are from -90 to 90 degrees, and longitudes from -180 to 180: " + line);
+    }
+    return _.zipObject(_.take(["latitude", "longitude", "elevation"], numbers.length), numbers);
+  });
+}
+
 function resolveDefault(field) {
   return _.isFunction(field.default) ? field.default() : _.cloneDeep(field.default);
 }
@@ -332,6 +451,14 @@ function toFormValue(field, value) {
       return Number((value / scale).toPrecision(12));
     case "duration":
       return Number((parseDuration(value) / scale).toPrecision(12));
+    case "durations":
+      return _.map(_.castArray(value), function(duration) {
+        return Number((parseDuration(duration) / scale).toPrecision(12));
+      }).join(", ");
+    case "points":
+      return _.map(value, function(point) {
+        return _.compact([String(point.latitude), String(point.longitude), point.elevation ? String(point.elevation) : ""]).join(", ");
+      }).join("\n");
     case "datetime":
       return toDateTimeInput(value);
     case "time":
@@ -357,6 +484,15 @@ function fromFormValue(field, value) {
         return undefined;
       }
       return field.type == "integer" ? Math.round(Number(value)) : Number(value) * scale;
+    case "durations": {
+      const numbers = parseNumbers(value);
+      if (numbers.length == 0) {
+        throw new Error("Enter at least one number.");
+      }
+      return _.map(numbers, function(number) { return number * scale; });
+    }
+    case "points":
+      return parsePoints(value);
     case "datetime":
       return value ? fromDateTimeInput(value).toISOString() : undefined;
     case "time":
@@ -382,7 +518,7 @@ function fromFormValue(field, value) {
 export function renderFields(container, fields, object, onChange, columns) {
   columns = columns || 2;
   function spanOf(field) {
-    const wide = field.type == "tle" || field.type == "omm" || field.type == "text";
+    const wide = _.includes(["tle", "omm", "text", "points", "durations"], field.type);
     return Math.min(field.span || (wide ? columns : field.type == "datetime" && columns >= 4 ? 2 : 1), columns);
   }
   const shown = _.filter(fields, function(field) {
@@ -414,15 +550,21 @@ export function renderFields(container, fields, object, onChange, columns) {
       label.attr("title", field.help).append(" ", $("<i>").addClass("far fa-question-circle text-muted"));
     }
     let input;
-    const value = _.get(object, field.key);
+    const value = field.get ? field.get(object) : _.get(object, field.key);
     if (field.type == "select") {
       input = $("<select>").addClass("form-control form-control-sm");
       _.forEach(field.options, function(option) {
         input.append($("<option>").val(JSON.stringify(option.value)).text(option.label));
       });
-      input.val(JSON.stringify(value === undefined ? null : value));
+      // (a property left out has its default)
+      input.val(JSON.stringify(value !== undefined ? value : field.default !== undefined ? resolveDefault(field) : null));
       input.on("change", function() {
-        _.set(object, field.key, JSON.parse(input.val()));
+        const selected = JSON.parse(input.val());
+        if (field.set) {
+          field.set(object, selected);
+        } else {
+          _.set(object, field.key, selected);
+        }
         onChange(field.key);
       });
     } else if (field.type == "checkbox") {
@@ -437,8 +579,8 @@ export function renderFields(container, fields, object, onChange, columns) {
       row.append(group);
       count += span;
       return;
-    } else if (field.type == "tle" || field.type == "omm") {
-      input = $("<textarea spellcheck='false'>").attr("rows", field.type == "omm" ? 12 : 2)
+    } else if (_.includes(["tle", "omm", "points"], field.type)) {
+      input = $("<textarea spellcheck='false'>").attr("rows", { tle: 2, omm: 12, points: 4 }[field.type])
         .addClass("form-control form-control-sm mono");
       input.val(toFormValue(field, value));
     } else {
@@ -527,6 +669,32 @@ export function changeType(object, specs, type) {
     }
   });
   return object;
+}
+
+// Changes the type of the attitude of a system in place (null for none, so
+// that its body is aligned with nadir), keeping the settings that both types
+// have. The attitude sets the direction in which the body flies forward, which
+// instruments then cannot set: it takes that of the instruments, if any.
+export function changeAttitudeType(system, type) {
+  const former = system.attitude;
+  if (!type) {
+    delete system.attitude;
+    return;
+  }
+  const spec = specOf(ATTITUDE_SPECS, type);
+  const attitude = createDefault(spec, type);
+  if (former) {
+    _.assign(attitude, _.pick(former, ["velocity_frame", "yaw_angle"]));
+  } else {
+    const frame = _.find(_.map(system.instruments, "velocity_frame"), Boolean);
+    if (frame) {
+      attitude.velocity_frame = frame;
+    }
+  }
+  _.forEach(system.instruments, function(instrument) {
+    delete instrument.velocity_frame;
+  });
+  system.attitude = attitude;
 }
 
 // Creates an instrument of a type, keeping the name and shared settings.

@@ -1,3 +1,4 @@
+import json
 from datetime import datetime, timedelta, timezone
 
 import msgpack
@@ -392,3 +393,61 @@ class CoverageAnalysisTestCase(TatcTestCase):
         self.assertEqual(len(result.points.features), 2)
         self.assertEqual(len(result.cells.features), 1)
         self.assertEqual(list(result.cell_targets.values()), [[0]])
+
+    def test_analyze_coverage_attitude(self):
+        # the attitude of the satellite rotates the views of its pointed
+        # instruments, not the field of regard of a simple one
+        pointed = {
+            "type": "pointed",
+            "name": "P",
+            "cross_track_field_of_view": 20,
+            "along_track_field_of_view": 5,
+        }
+        simple = {"type": "instrument", "name": "S", "field_of_regard": 60}
+        attitudes = {
+            "none": None,
+            "roll": {"type": "attitude", "roll_angle": 20},
+            "target": {
+                "type": "target",
+                "targets": [{"latitude": 30, "longitude": -110}],
+                "max_off_nadir_angle": 60,
+            },
+            "glint": {"type": "glint"},
+        }
+
+        def analyze(instrument, attitude):
+            request = {
+                "satellites": [
+                    {
+                        "name": "Sat",
+                        "orbit": {
+                            "type": "circular",
+                            "mean_altitude": 500e3,
+                            "inclination": 60,
+                            # (over the day side)
+                            "right_ascension_ascending_node": 280,
+                            "epoch": "2022-01-01T00:00:00Z",
+                        },
+                        "instruments": [instrument],
+                        "attitude": attitude,
+                    }
+                ],
+                "start": "2022-01-01T00:00:00Z",
+                "end": "2022-01-01T12:00:00Z",
+                # (among them the target)
+                "points": [
+                    {"latitude": latitude, "longitude": longitude}
+                    for latitude in range(-50, 60, 10)
+                    for longitude in range(-180, 180, 10)
+                ],
+                "cells": [],
+            }
+            result = self.analysis_result("/analyze/coverage", json.dumps(request))
+            self.get_json(f"/analyze/coverage/{self.task_id}/czml")
+            features = result["points"]["features"]
+            return [f["properties"]["samples"] for f in features]
+
+        views = {name: analyze(pointed, a) for name, a in attitudes.items()}
+        for name in ("roll", "target", "glint"):
+            self.assertNotEqual(views[name], views["none"], name)
+        self.assertEqual(analyze(simple, attitudes["roll"]), analyze(simple, None))
