@@ -42,9 +42,11 @@ tasks and visualized with animated results (CZML) in the GUI:
    Optionally from the volumes of data satellites generate, store, and send at the rates of
    their links, as they wait for free antennas and lose data while their storage is full.
  * Point access (`/analyze/overflight`): access windows of satellites to target points.
+ * Design sweeps (`/analyze/sweep`): the coverage of a region, spacecraft sizes, and cost of
+   every combination of values of parameters of a design, to find those that trade off best.
 
-Coverage, coincidence, and latency analyses optionally assess event response:
-the time from an event, equally likely to begin at any time of the analysis
+Coverage, coincidence, and latency analyses, and design sweeps, optionally
+assess event response: the time from an event, equally likely to begin at any time of the analysis
 period, to the next observation (or coincidence) of its place, or to the
 delivery of an observation, and the share of events answered by a deadline.
 
@@ -63,6 +65,13 @@ battery, and how long their orbits last. It follows from what is known of each
 spacecraft (such as its dry mass, drag area, and propulsion) and assumptions
 common to the design, and responds at once.
 
+A design sweep varies up to four parameters of the satellites and constellations
+of a design, such as an altitude, a number of satellites, and a field of regard.
+The web app compares its designs by two metrics, marks those that no other design
+beats (the Pareto front), and applies the one chosen to the current design. TAT-C
+has no costs of its own: a sweep estimates the cost of each design from those
+given for development, production, launch, and operations.
+
 Signed-in users save designs and analysis runs to their account (in a SQLite
 database on the server): a saved run keeps its request, its design, and the
 summary of its results, with the version of TAT-C that gave them, so runs of
@@ -70,7 +79,7 @@ an analysis can be compared side by side and run again.
 
 Each analysis has endpoints to enqueue it (`POST`), retrieve its results
 (`GET .../{task_id}`), and retrieve an animated CZML document
-(`GET .../{task_id}/czml`). `POST /validate/space-system` validates a satellite
+(`GET .../{task_id}/czml`), except of a design sweep. `POST /validate/space-system` validates a satellite
 or constellation and summarizes its members.
 
 Satellites of past and present programs can be loaded from the TAT-C system
@@ -112,9 +121,9 @@ and response bodies.
 
 | Endpoint | Description |
 | --- | --- |
-| `POST /analyze/{analysis}` | Enqueue an analysis (`coverage`, `coincidence`, `swaths`, `latency`, or `overflight`) and respond with its task identifiers |
+| `POST /analyze/{analysis}` | Enqueue an analysis (`coverage`, `coincidence`, `swaths`, `latency`, `overflight`, or `sweep`) and respond with its task identifiers |
 | `GET /analyze/{analysis}/{task_id}` | Retrieve the results of a completed analysis |
-| `GET /analyze/{analysis}/{task_id}/czml` | Retrieve the animated results of a completed analysis as a CZML document |
+| `GET /analyze/{analysis}/{task_id}/czml` | Retrieve the animated results of a completed analysis (other than a `sweep`) as a CZML document |
 | `POST /analyze/orbit-track`, `POST /analyze/ground-track` | Enqueue orbit tracks or ground tracks (with `GET .../{task_id}` to retrieve them) |
 | `GET /tasks/{task_id}/status` | Get the status of a task |
 | `GET /tasks/{group_id}/progress` | Get the progress of a group of parallel tasks |
@@ -237,6 +246,11 @@ deployment stays responsive. Set these limits for the server:
  * `TATC_MAX_VALUED_MEMBERS`: maximum number of members of a design
    (satellites or constellations, ground stations, and relays) whose value an
    analysis measures (default: `100`)
+ * `TATC_MAX_SWEEP_DESIGNS`: maximum number of designs (combinations of
+   values) of a design sweep (default: `200`), which counts as one running
+   analysis
+ * `TATC_MAX_SWEEP_POINTS`: maximum number of points of a design sweep, over
+   all of its designs (default: `100000`)
  * `TATC_MAX_ACTIVE_ANALYSES`: maximum number of analyses (including orbit
    and ground tracks) each user may have
    running at once (default: `3`; `0` for no limit). Further analyses are

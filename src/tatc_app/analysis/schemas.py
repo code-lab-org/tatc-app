@@ -6,7 +6,7 @@ Shared schemas of analysis requests and results.
 
 from datetime import timedelta
 from enum import Enum
-from typing import Annotated, Dict, List, Optional, Sequence, Tuple, TypeVar, Union
+from typing import Annotated, Any, Dict, List, Optional, Sequence, Tuple, TypeVar, Union
 
 import pandas as pd
 from pydantic import (
@@ -46,6 +46,18 @@ def _item(values: Optional[Sequence[T]], index: int) -> Optional[T]:
     return values[index] if values and index < len(values) else None
 
 
+def check_listed(kind: str, items: Any, limit: int) -> None:
+    """
+    Checks the number of listed points or cells is within a limit (generated
+    ones are checked as they are generated).
+
+    Raises:
+        ValueError: if too many are listed.
+    """
+    if isinstance(items, list) and len(items) > limit:
+        raise ValueError(f"Too many {kind}: {len(items):,} listed (at most {limit:,}).")
+
+
 def get_display_times(display: TimeGenerator) -> pd.DatetimeIndex:
     """
     Gets the times of a display (up to `MAX_DISPLAY_STEPS`).
@@ -62,15 +74,47 @@ def get_display_times(display: TimeGenerator) -> pd.DatetimeIndex:
     return display.to_index(MAX_DISPLAY_STEPS)
 
 
-class AnalysisRequest(CamelModel):
+class PeriodRequest(CamelModel):
     """
-    Base class for requests to analyze satellites and constellations over a
-    period of time.
+    Base class for requests of the observations of satellites and constellations
+    over a period of time.
     """
 
     satellites: List[SpaceSystemInput] = Field(
         ..., min_length=1, description="Satellites and constellations to analyze."
     )
+    start: AwareDatetime = Field(
+        ...,
+        description="Start date time of the analysis period.",
+        examples=["2021-01-01T00:00:00Z"],
+    )
+    end: AwareDatetime = Field(
+        ...,
+        description="End date time of the analysis period.",
+        examples=["2021-01-02T00:00:00Z"],
+    )
+
+    @model_validator(mode="after")
+    def validate_period(self) -> "PeriodRequest":
+        """
+        Validates the end follows the start, within the maximum duration.
+        """
+        if self.end <= self.start:
+            raise ValueError("Invalid end: start must precede end.")
+        if self.end - self.start > limits.MAX_ANALYSIS_DURATION:
+            days = limits.MAX_ANALYSIS_DURATION / timedelta(days=1)
+            raise ValueError(
+                f"Invalid end: the analysis period must not exceed {days:g} days."
+            )
+        return self
+
+
+class AnalysisRequest(PeriodRequest):
+    """
+    Base class for requests to analyze satellites and constellations over a
+    period of time, whose results are animated.
+    """
+
     colors: Optional[List[Optional[HexColor]]] = Field(
         None,
         description="Display colors (`#rrggbb`) of each satellite or "
@@ -88,16 +132,6 @@ class AnalysisRequest(CamelModel):
         description="Names of member satellites (of the satellites and "
         "constellations) to leave out of the analysis.",
     )
-    start: AwareDatetime = Field(
-        ...,
-        description="Start date time of the analysis period.",
-        examples=["2021-01-01T00:00:00Z"],
-    )
-    end: AwareDatetime = Field(
-        ...,
-        description="End date time of the analysis period.",
-        examples=["2021-01-02T00:00:00Z"],
-    )
     display: Optional[TimeGenerator] = Field(
         None,
         description="Times at which to sample orbit tracks to animate results "
@@ -108,20 +142,6 @@ class AnalysisRequest(CamelModel):
     _system_members: Optional[List[Tuple[int, Satellite]]] = PrivateAttr(None)
     # the member satellites to analyze
     _members: Optional[List[Satellite]] = PrivateAttr(None)
-
-    @model_validator(mode="after")
-    def validate_period(self) -> "AnalysisRequest":
-        """
-        Validates the end follows the start, within the maximum duration.
-        """
-        if self.end <= self.start:
-            raise ValueError("Invalid end: start must precede end.")
-        if self.end - self.start > limits.MAX_ANALYSIS_DURATION:
-            days = limits.MAX_ANALYSIS_DURATION / timedelta(days=1)
-            raise ValueError(
-                f"Invalid end: the analysis period must not exceed {days:g} days."
-            )
-        return self
 
     @model_validator(mode="after")
     def validate_display(self) -> "AnalysisRequest":
@@ -319,14 +339,8 @@ class PointsCellsAnalysisRequest(AnalysisRequest):
         Validates the numbers of listed points and cells are within limits
         (generated points and cells are checked as they are generated).
         """
-        for kind, items, limit in (
-            ("points", self.points, limits.MAX_POINTS),
-            ("cells", self.cells, limits.MAX_CELLS),
-        ):
-            if isinstance(items, list) and len(items) > limit:
-                raise ValueError(
-                    f"Too many {kind}: {len(items):,} listed (at most {limit:,})."
-                )
+        check_listed("points", self.points, limits.MAX_POINTS)
+        check_listed("cells", self.cells, limits.MAX_CELLS)
         return self
 
     @model_validator(mode="after")

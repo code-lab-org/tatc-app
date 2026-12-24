@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field, field_validator
 from tatc.sizing import DeltaVBudget, SizedPowerSystem, SpacecraftSizing
 from tatc.utils import SolarActivityHistory, SolarCycle
 
-from ..satellites import SpaceSystemInput
+from ..satellites import SpaceSystem, SpaceSystemInput
 from ..utils.schemas import CamelModel
 
 MAX_YEARS = 100
@@ -26,17 +26,27 @@ LIFETIME_LIMIT = 200
 """The longest orbit lifetime (years) that is computed."""
 
 
-class SizingRequest(CamelModel):
+def check_design_life(system: SpaceSystem) -> SpaceSystem:
     """
-    Request to size the spacecraft of satellites and constellations.
+    Checks the design life of a satellite or constellation is not too long to
+    analyze.
+
+    Raises:
+        ValueError: if it is too long.
+    """
+    life = system.resources and system.resources.design_life
+    if life and life > MAX_YEARS:
+        raise ValueError(
+            f"The design life of '{system.name}' must be at most {MAX_YEARS} years."
+        )
+    return system
+
+
+class SizingOptions(CamelModel):
+    """
+    Options to size spacecraft.
     """
 
-    satellites: List[SpaceSystemInput] = Field(
-        ...,
-        min_length=1,
-        description="Satellites and constellations, whose `resources` (and those "
-        "of their instruments) give what is known of their spacecraft.",
-    )
     assumptions: SpacecraftSizing = Field(
         SpacecraftSizing(),
         description="Assumptions common to all spacecraft: values that their own "
@@ -58,23 +68,6 @@ class SizingRequest(CamelModel):
         if start is not None and start.utcoffset() is None:
             return start.replace(tzinfo=timezone.utc)
         return start
-
-    @field_validator("satellites")
-    @classmethod
-    def validate_design_lives(
-        cls, satellites: List[SpaceSystemInput]
-    ) -> List[SpaceSystemInput]:
-        """
-        Validates the design lives of satellites are not too long to analyze.
-        """
-        for system in satellites:
-            life = system.resources and system.resources.design_life
-            if life and life > MAX_YEARS:
-                raise ValueError(
-                    f"The design life of '{system.name}' must be at most "
-                    f"{MAX_YEARS} years."
-                )
-        return satellites
 
     @field_validator("assumptions")
     @classmethod
@@ -99,6 +92,29 @@ class SizingRequest(CamelModel):
                 f"The period of a solar cycle must be at least {MIN_CYCLE_YEARS} year."
             )
         return assumptions
+
+
+class SizingRequest(SizingOptions):
+    """
+    Request to size the spacecraft of satellites and constellations.
+    """
+
+    satellites: List[SpaceSystemInput] = Field(
+        ...,
+        min_length=1,
+        description="Satellites and constellations, whose `resources` (and those "
+        "of their instruments) give what is known of their spacecraft.",
+    )
+
+    @field_validator("satellites")
+    @classmethod
+    def validate_design_lives(
+        cls, satellites: List[SpaceSystemInput]
+    ) -> List[SpaceSystemInput]:
+        """
+        Validates the design lives of satellites are not too long to analyze.
+        """
+        return [check_design_life(system) for system in satellites]
 
 
 class OrbitLifetime(BaseModel):

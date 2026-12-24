@@ -510,8 +510,28 @@
               </div>
             </div>
 
-            <!-- Coverage, coincidence, and latency: event response -->
-            <div class="analysis-panel" data-analysis="coverage coincidence latency">
+            <!-- Design sweep: parameters and costs (sweep.js) -->
+            <div class="analysis-panel" data-analysis="sweep">
+              <div class="form-group">
+                <label class="mb-1">Parameters to vary</label>
+                <div id="sweep-parameters"></div>
+                <button type="button" class="btn btn-outline-secondary btn-sm" id="sweep-add"><i class="fas fa-plus"></i> Add parameter</button>
+                <span class="small text-muted ml-2" id="sweep-count" role="status"></span>
+              </div>
+              <div class="form-group">
+                <div class="form-check">
+                  <input type="checkbox" class="form-check-input" id="sweep-costs-enabled">
+                  <label for="sweep-costs-enabled" class="form-check-label" title="Cost of the satellites and constellations that vary, from costs you give">Cost</label>
+                </div>
+              </div>
+              <div id="sweep-costs-options" style="display:none">
+                <div id="sweep-costs"></div>
+                <p class="small text-muted">In any currency, such as millions of dollars. Counts only the satellites and constellations that vary. Costs by mass need the masses of Sizing (Design tab).</p>
+              </div>
+            </div>
+
+            <!-- Coverage, coincidence, latency, and sweep: event response -->
+            <div class="analysis-panel" data-analysis="coverage coincidence latency sweep">
               <div class="form-group">
                 <div class="form-check">
                   <input type="checkbox" class="form-check-input" id="event-response-enabled">

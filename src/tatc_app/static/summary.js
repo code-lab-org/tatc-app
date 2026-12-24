@@ -397,10 +397,145 @@ export function comparisonChart(series, terms) {
   return chart.card;
 }
 
+// Gets about `count` round tick values that span values (not from 0, as
+// positions rather than lengths show them).
+function spanTicks(values, count) {
+  let min = _.min(values), max = _.max(values);
+  if (min === max) {
+    const margin = Math.abs(min) * 0.1 || 1;
+    min -= margin;
+    max += margin;
+  }
+  const step = niceTicks(max - min, count)[1];
+  return _.map(_.range(Math.floor(min / step + 1e-9), Math.ceil(max / step - 1e-9) + 1), function(i) { return i * step; });
+}
+
+// Formats a tick, in thousands or millions if large.
+function formatTick(value) {
+  return Math.abs(value) >= 10000
+    ? value.toLocaleString(undefined, { notation: "compact", maximumFractionDigits: 1 })
+    : formatValue(value);
+}
+
+// Scatter chart of designs by two metrics, with the Pareto front (joined by a
+// line) over the others in gray, and those that break a constraint hollow.
+// `marks` are {x, y, front, broken, label, details}, `axes` the titles of `x` and
+// `y`, and `table` the data below the chart. Points are read by the pointer
+// (nearest) or the arrow keys, and `onSelect(i)` is called for one clicked (or on
+// Enter).
+export function scatterChart(marks, title, subtitle, axes, table, onSelect) {
+  const chart = chartCard(title, subtitle, table);
+  const legend = $("<div>").addClass("summary-legend");
+  _.forEach([
+    ["summary-dot-front", "On the front", _.some(marks, "front")],
+    ["summary-dot-other", "Others", _.some(marks, function(m) { return !m.front && !m.broken; })],
+    ["summary-dot-broken", "Breaks a constraint", _.some(marks, "broken")]
+  ], function(item) {
+    if (item[2]) {
+      const key = svgElement("svg", { width: 12, height: 12, "aria-hidden": "true" });
+      key.appendChild(svgElement("circle", { cx: 6, cy: 6, r: 4.5, class: "summary-dot " + item[0] }));
+      legend.append($("<span>").addClass("summary-legend-item").append(key, $("<span>").text(item[1])));
+    }
+  });
+  chart.plot.before(legend);
+  const xTicks = spanTicks(_.map(marks, "x"), 5);
+  const yTicks = spanTicks(_.map(marks, "y"), 4);
+  const position = function(value, ticks) { return (value - ticks[0]) / (_.last(ticks) - ticks[0]); };
+  const x = function(value) { return CHART.left + PLOT.width * position(value, xTicks); };
+  const y = function(value) { return CHART.top + PLOT.height * (1 - position(value, yTicks)); };
+  const grid = svgElement("g", { class: "summary-axes" });
+  _.forEach(yTicks, function(tick) {
+    grid.appendChild(svgElement("line", { x1: CHART.left, x2: CHART.left + PLOT.width, y1: y(tick), y2: y(tick), class: "summary-grid" }));
+    grid.appendChild(svgText(formatTick(tick), { x: CHART.left - 6, y: y(tick) + 4, "text-anchor": "end", class: "summary-tick" }));
+  });
+  _.forEach(xTicks, function(tick) {
+    grid.appendChild(svgText(formatTick(tick), { x: x(tick), y: CHART.top + PLOT.height + 16, "text-anchor": "middle", class: "summary-tick" }));
+  });
+  grid.appendChild(svgText(axes.x, {
+    x: CHART.left + PLOT.width / 2, y: CHART.height - 4, "text-anchor": "middle", class: "summary-axis-title"
+  }));
+  chart.svg.appendChild(grid);
+
+  const front = _.sortBy(_.filter(marks, "front"), ["x", "y"]);
+  chart.svg.appendChild(svgElement("path", {
+    d: _.map(front, function(m, i) { return (i ? "L" : "M") + x(m.x).toFixed(1) + "," + y(m.y).toFixed(1); }).join(""),
+    class: "summary-front"
+  }));
+  // the front is drawn last, over the others
+  _.forEach(_.sortBy(marks, [function(m) { return m.front ? 2 : m.broken ? 0 : 1; }]), function(m) {
+    chart.svg.appendChild(svgElement("circle", {
+      cx: x(m.x), cy: y(m.y), r: m.front ? 5 : 4,
+      class: "summary-dot " + (m.front ? "summary-dot-front" : m.broken ? "summary-dot-broken" : "summary-dot-other")
+    }));
+  });
+
+  const ring = svgElement("circle", { r: 8, class: "summary-dot-ring", visibility: "hidden" });
+  chart.svg.appendChild(ring);
+  const overlay = svgElement("rect", {
+    x: CHART.left - 3, y: CHART.top - 6, width: PLOT.width + 9, height: PLOT.height + 9,
+    fill: "transparent", tabindex: 0, "aria-label": title + " (use the arrow keys to read designs, and Enter to use one)"
+  });
+  chart.svg.appendChild(overlay);
+  const order = _.sortBy(_.range(marks.length), [function(i) { return marks[i].x; }, function(i) { return marks[i].y; }]);
+  let current = null;
+  function show(i) {
+    current = i;
+    const m = marks[i];
+    ring.setAttribute("cx", x(m.x));
+    ring.setAttribute("cy", y(m.y));
+    ring.setAttribute("visibility", "visible");
+    showTooltip(chart, x(m.x), y(m.y), m.label, m.details[0]);
+    _.forEach(_.tail(m.details), function(detail) {
+      chart.tooltip.append($("<div>").addClass("summary-tooltip-label").text(detail));
+    });
+    // (above the point, or below it at the top of the plot)
+    const scale = chart.plot.width() / CHART.width || 1;
+    const above = y(m.y) * scale - chart.tooltip.outerHeight() - 12;
+    chart.tooltip.css("top", (above >= 0 ? above : y(m.y) * scale + 14) + "px");
+  }
+  function hide() {
+    current = null;
+    ring.setAttribute("visibility", "hidden");
+    chart.tooltip.hide();
+  }
+  overlay.addEventListener("pointermove", function(event) {
+    const box = chart.svg.getBoundingClientRect();
+    const scale = CHART.width / box.width;
+    const px = (event.clientX - box.left) * scale;
+    const py = (event.clientY - box.top) * scale;
+    const distance = function(i) { return Math.hypot(x(marks[i].x) - px, y(marks[i].y) - py); };
+    const nearest = _.minBy(_.range(marks.length), distance);
+    overlay.style.cursor = distance(nearest) <= 24 ? "pointer" : "";
+    if (distance(nearest) <= 24) {
+      show(nearest);
+    } else {
+      hide();
+    }
+  });
+  overlay.addEventListener("pointerleave", hide);
+  overlay.addEventListener("blur", hide);
+  overlay.addEventListener("click", function() {
+    if (current !== null) {
+      onSelect(current);
+    }
+  });
+  overlay.addEventListener("keydown", function(event) {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+    if (step) {
+      const next = current === null ? (step > 0 ? 0 : order.length - 1) : order.indexOf(current) + step;
+      show(order[_.clamp(next, 0, order.length - 1)]);
+      event.preventDefault();
+    } else if (event.key == "Enter" && current !== null) {
+      onSelect(current);
+    }
+  });
+  return chart.card;
+}
+
 // --- Summaries ---
 
 // A stat tile: a label, a value, and an optional detail line.
-function statTile(label, value, detail) {
+export function statTile(label, value, detail) {
   return $("<div>").addClass("summary-tile").append(
     $("<div>").addClass("summary-tile-label").text(label),
     $("<div>").addClass("summary-tile-value").text(value),

@@ -25,6 +25,11 @@ function hasTargetLayer(type) {
   return ANALYSES[type].targetLayer;
 }
 
+// Tests whether the viewer animates the results of a type.
+function isAnimated(type) {
+  return ANALYSES[type].animated !== false;
+}
+
 // Tests whether an analysis of a type uses the region (swaths, if limited to
 // it).
 export function usesRegion(type) {
@@ -428,6 +433,13 @@ export function startAnalysis(type, payload, designSnapshot) {
         updateDisplayModes(type, result);
         applyDisplayMode();
       }
+      if (!isAnimated(type)) {
+        // (the results show in their dialog only)
+        if ($("#nav-analysis-tab").hasClass("active")) {
+          showAnalysisData();
+        }
+        return;
+      }
       // the layer is hidden while there are no results of this type (see
       // `changeAnalysisType`), and a loaded layer keeps whether it is shown:
       // show the results' animation, unless another tab is open (opening
@@ -497,6 +509,7 @@ function changeAnalysisType() {
   $(".analysis-panel").removeClass("shown");
   $(".analysis-panel[data-analysis~='" + type + "']").addClass("shown");
   $("#analysis-description").text(ANALYSES[type].description);
+  $(".animate-control").toggle(isAnimated(type));
   limitAnimation();
   // picking (region vertices or target points) applies to one analysis type
   stopMapPick();

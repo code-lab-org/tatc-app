@@ -280,11 +280,56 @@ at most 100 years, and histories of solar activity are not supported.
 
 .. autopydantic_model:: tatc_app.sizing.schemas.SizingRequest
 
+.. autopydantic_model:: tatc_app.sizing.schemas.SizingOptions
+
 .. autopydantic_model:: tatc_app.sizing.schemas.SystemSize
 
 .. autopydantic_model:: tatc_app.sizing.schemas.SpacecraftSize
 
 .. autopydantic_model:: tatc_app.sizing.schemas.OrbitLifetime
+
+Design Sweeps
+-------------
+
+``POST /analyze/sweep`` analyzes every combination of the values of its
+``parameters``: properties of the satellites and constellations of the request,
+such as ``orbit.mean_altitude``, by their path in the schema and in SI units. The
+results give the coverage of the region by all satellites of each design, with
+the metrics of the summary of a coverage analysis, and the size and cost of the
+satellites and constellations with swept parameters only. The others (such as
+missions already flying) observe, but are not priced.
+
+A combination that is not valid, such as with more orbit planes than satellites,
+has a ``problem`` in place of results. The mean revisit and response times count
+only the points that have one, so a design that observes less of the region may
+have shorter times: compare them with the share ``observed``.
+
+Costs are those given, in any currency, by the cost model of
+:class:`tatc.tradespace.CostModel`. All satellites are built and launched at the
+start of the mission, each orbit plane on its own launches (a train or mutual
+orbiting group counts as one plane), and those with a design life shorter than
+the mission are replaced at its end. Costs are not discounted, and the ground
+segment is not included. Costs for each kg need the masses of the spacecraft: if
+they are not known, or a spacecraft exceeds the mass of a launch, the ``notes`` of
+the design tell so.
+
+Results have no animation. A sweep does not analyze latency.
+
+.. autopydantic_model:: tatc_app.sweep.schemas.SweepRequest
+
+.. autopydantic_model:: tatc_app.sweep.schemas.SweepParameter
+
+.. autopydantic_model:: tatc_app.sweep.schemas.SweepCosts
+
+.. autopydantic_model:: tatc_app.sweep.schemas.SweepResult
+
+.. autopydantic_model:: tatc_app.sweep.schemas.SweepSummary
+
+.. autopydantic_model:: tatc_app.sweep.schemas.DesignResult
+
+.. autopydantic_model:: tatc_app.sweep.schemas.DesignSize
+
+.. autopydantic_model:: tatc_app.sweep.schemas.DesignCost
 
 System and Instrument Catalogs
 ------------------------------

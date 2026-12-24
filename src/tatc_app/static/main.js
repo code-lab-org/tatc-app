@@ -15,6 +15,7 @@ import { cancelRegionGrid, generateRegionGrid, gridPoints, regionOutline, setupR
 import { setupSatelliteDialog } from "./satellite-dialog.js";
 import { addTarget, renderStations, setupSites } from "./sites.js";
 import { setupSizing } from "./sizing.js";
+import { findFront, setupSweep } from "./sweep.js";
 import { setupStationCatalog } from "./station-catalog.js";
 import { comparisonChart, coverageChart, histogramChart } from "./summary.js";
 import { COVERAGE_TERMS } from "./terms.js";
@@ -31,6 +32,7 @@ $(function() {
   setupRegion();
   setupSites();
   setupStationCatalog();
+  setupSweep();
   setupAnalysis();
   setupLibrary();
   loadInitialDesign();
@@ -51,5 +53,6 @@ window.tatc = {
   coverageChart: coverageChart,
   histogramChart: histogramChart,
   comparisonChart: comparisonChart,
+  findFront: findFront,
   COVERAGE_TERMS: COVERAGE_TERMS
 };

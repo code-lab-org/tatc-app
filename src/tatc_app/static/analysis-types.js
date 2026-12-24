@@ -7,6 +7,7 @@ import { usesRegion } from "./analysis.js";
 import { design } from "./design-state.js";
 import { formatDuration, formatValue, showResultsTable } from "./index.js";
 import { boxPolygon, getCellsSpec, getPointsSpec, getRegionMask } from "./region.js";
+import { readSweep, showSweepData, writeSweep } from "./sweep.js";
 import { memberValueMetrics, renderCoverageSummary, renderLatencySummary, renderRegionSummary } from "./summary.js";
 import { COVERAGE_TERMS, RESPONSE_TERMS } from "./terms.js";
 import { viewer } from "./viewer.js";
@@ -463,7 +464,8 @@ function showCoverageData(analysis, onCompare) {
 // whether it shows its results with a layer of targets (points and cells
 // colored by a metric, see `DISPLAY_MODES`). `readInputs(base)` adds its
 // inputs to the inputs shared by all analyses (see `getBasePayload`),
-// throwing an `InputError` if invalid, and `showData(analysis, onCompare)`
+// throwing an `InputError` if invalid. The viewer animates results, unless
+// `animated` is false. `showData(analysis, onCompare)`
 // shows its results (see `analysisResult`).
 export const ANALYSES = {
   coverage: {
@@ -700,6 +702,24 @@ export const ANALYSES = {
         )
       });
     }
+  },
+  sweep: {
+    label: "Design Sweep",
+    description: "Coverage, size, and cost of every combination of values of parameters of the design, such as altitudes " +
+      "and numbers of satellites, to find those that trade off best.",
+    region: true,
+    grid: true,
+    targetLayer: false,
+    animated: false,
+    endpoint: "/analyze/sweep",
+    readInputs: function(base) {
+      return readSweep(base, getPointsSpec(), readEventResponse());
+    },
+    writeInputs: function(request) {
+      writeSweep(request);
+      writeEventResponse(request.event_response);
+    },
+    showData: showSweepData
   },
   access: {
     label: "Point Access (Overflight)",
