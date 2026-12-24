@@ -45,6 +45,10 @@ tasks and visualized with animated results (CZML) in the GUI:
    process data onboard and on the ground, and the contacts with each station and relay.
    Optionally from the volumes of data satellites generate, store, and send at the rates of
    their links, as they wait for free antennas and lose data while their storage is full.
+ * Tasking (`/analyze/tasking`): the schedule of images of requested targets (or of every
+   point of a region's grid) by agile satellites that turn to point at one at a time, with
+   the requests left out and why, and how long requests wait for their images, optionally
+   with requests and images sent through ground stations.
  * Point access (`/analyze/overflight`): access windows of satellites to target points.
  * Design sweeps (`/analyze/sweep`): the coverage of a region, spacecraft sizes, and cost of
    every combination of values of parameters of a design, to find those that trade off best.
@@ -131,7 +135,7 @@ and response bodies.
 
 | Endpoint | Description |
 | --- | --- |
-| `POST /analyze/{analysis}` | Enqueue an analysis (`coverage`, `coincidence`, `soundings`, `swaths`, `latency`, `overflight`, or `sweep`) and respond with its task identifiers |
+| `POST /analyze/{analysis}` | Enqueue an analysis (`coverage`, `coincidence`, `soundings`, `swaths`, `latency`, `overflight`, `tasking`, or `sweep`) and respond with its task identifiers |
 | `GET /analyze/{analysis}/{task_id}` | Retrieve the results of a completed analysis |
 | `GET /analyze/{analysis}/{task_id}/czml` | Retrieve the animated results of a completed analysis (other than a `sweep`) as a CZML document |
 | `POST /analyze/orbit-track`, `POST /analyze/ground-track` | Enqueue orbit tracks or ground tracks (with `GET .../{task_id}` to retrieve them) |
@@ -266,6 +270,12 @@ deployment stays responsive. Set these limits for the server:
  * `TATC_MAX_SOUNDING_OBSERVATIONS`: maximum number of observations of points
    by soundings, as estimated: each sounding observes every point within the
    radius (default: `2000000`)
+ * `TATC_MAX_TASKING_REQUESTS`: maximum number of requests for images of a
+   tasking analysis (default: `1000`)
+ * `TATC_MAX_TASKING_LOAD`: maximum number of requests times satellites times
+   days of a tasking analysis (default: `100000`, which takes about five
+   minutes to schedule if all requests are close together, and much less
+   otherwise)
  * `TATC_MAX_ACTIVE_ANALYSES`: maximum number of analyses (including orbit
    and ground tracks) each user may have
    running at once (default: `3`; `0` for no limit). Further analyses are

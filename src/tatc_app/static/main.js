@@ -17,6 +17,7 @@ import { addTarget, renderStations, setupSites } from "./sites.js";
 import { setupSizing } from "./sizing.js";
 import { findFront, setupSweep } from "./sweep.js";
 import { setupStationCatalog } from "./station-catalog.js";
+import { setupTasking } from "./tasking.js";
 import { comparisonChart, coverageChart, histogramChart } from "./summary.js";
 import { COVERAGE_TERMS } from "./terms.js";
 
@@ -33,6 +34,7 @@ $(function() {
   setupSites();
   setupStationCatalog();
   setupSweep();
+  setupTasking();
   setupAnalysis();
   setupLibrary();
   loadInitialDesign();

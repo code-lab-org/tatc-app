@@ -260,6 +260,22 @@ const RUN_METRICS = {
       ...RESPONSE_METRICS,
       { label: "Points", value: function(s) { return s.points; }, kind: "count" }
     ]
+  },
+  tasking: {
+    rows: [
+      { label: "Requests imaged", value: function(s) { return s.completion; }, kind: "share" },
+      { label: "Priority imaged", value: function(s) { return s.priority_share; }, kind: "share" },
+      { label: "Requests", value: function(s) { return s.requests; }, kind: "count" },
+      { label: "Requests within reach", value: function(s) { return s.reachable; }, kind: "count" },
+      { label: "Images", value: function(s) { return s.imaged; }, kind: "count" },
+      { label: "Mean wait for an image", value: function(s) { return s.wait && s.wait.mean; }, kind: "duration" },
+      { label: "90th percentile wait for an image", value: function(s) { return s.wait && s.wait.p90; }, kind: "duration" },
+      { label: "Images delivered", optional: true, value: function(s) { return s.delivered; }, kind: "count" },
+      { label: "Mean wait for delivery", optional: true, value: function(s) { return s.response && s.response.mean; }, kind: "duration" },
+      { label: "Mean turn to a target", value: function(s) { return s.slew_time; }, kind: "duration" },
+      { label: "Satellites", value: function(s) { return s.satellites.length; }, kind: "count" },
+      { label: "Analysis period", value: function(s) { return s.duration; }, kind: "duration" }
+    ]
   }
 };
 

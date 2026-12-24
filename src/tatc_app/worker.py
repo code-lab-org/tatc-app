@@ -70,6 +70,7 @@ app = Celery(
         "tatc_app.soundings.tasks",
         "tatc_app.swaths.tasks",
         "tatc_app.sweep.tasks",
+        "tatc_app.tasking.tasks",
         "tatc_app.tracking.tasks",
     ],
 )

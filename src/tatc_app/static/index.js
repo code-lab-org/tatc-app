@@ -50,6 +50,11 @@ export function isMapPicking(button) {
 
 // --- Selectable lists ---
 
+// the longest time (milliseconds) between the clicks of a double click, and the
+// last click of an item of a list: {list, item, time}
+const DOUBLE_CLICK_TIME = 500;
+let lastItemClick = null;
+
 // Renders a list of items into a list group: `options.renderItem(item, i)`
 // returns the content of an item, clicking an item calls
 // `options.onSelect(i)`, double clicking it calls `options.onOpen(i)` (if
@@ -63,14 +68,18 @@ export function renderSelectableList(container, items, selected, options) {
       .append(options.renderItem(item, i))
       .on("click", function(e) {
         e.preventDefault();
-        options.onSelect(i);
+        // (selecting an item renders the list again, so the browser sees no
+        // double click: its two clicks are on different elements)
+        const last = lastItemClick;
+        lastItemClick = { list: container[0], item: item, time: e.timeStamp };
+        if (options.onOpen && last && last.list === container[0] && last.item === item &&
+            e.timeStamp - last.time < DOUBLE_CLICK_TIME) {
+          lastItemClick = null;
+          options.onOpen(i);
+        } else {
+          options.onSelect(i);
+        }
       });
-    if (options.onOpen) {
-      entry.on("dblclick", function(e) {
-        e.preventDefault();
-        options.onOpen(i);
-      });
-    }
     container.append(entry);
   });
   $(options.buttons).prop("disabled", !(selected >= 0 && selected < items.length));

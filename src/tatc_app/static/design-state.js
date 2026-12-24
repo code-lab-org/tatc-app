@@ -19,7 +19,8 @@ export const design = {
   stations: [],
   // {name, satellites, min_grazing_altitude, max_range, min_access_time}
   relays: [],
-  // {latitude, longitude}
+  // {latitude, longitude} and, for tasking, any {name, priority, onset, expires}
+  // (hours after the start of the analysis)
   targets: [],
   // {start, assumptions}: how to size its spacecraft (see sizing.js)
   sizing: {}
