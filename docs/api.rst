@@ -75,7 +75,7 @@ coverage (or coincidence) is computed.
 
 .. autopydantic_model:: tatc_app.analysis.summary.SampleSizeSummary
 
-A coverage, coincidence, or latency analysis may also assess event response
+A coverage, coincidence, sounding, or latency analysis may also assess event response
 (``event_response`` of its request), for events equally likely to begin at any
 time of the analysis period: the time from the onset of an event at each point
 to the start of its next observation (or coincidence), or none for an event
@@ -90,7 +90,7 @@ but not toward the response times.
 
 .. autopydantic_model:: tatc_app.analysis.summary.EventResponseSummary
 
-A coverage, coincidence, or latency analysis may also measure the value of each
+A coverage, coincidence, sounding, or latency analysis may also measure the value of each
 member of the design (``member_value`` of its request): the metrics of its
 summary with every member, and without each, one at a time. Members are the
 satellites (or the satellites and constellations of the request) and, in a
@@ -106,6 +106,52 @@ To value a candidate for a design, add it: its value is what the design gains.
 .. autopydantic_model:: tatc_app.analysis.summary.MemberValue
 
 .. autopydantic_model:: tatc_app.analysis.summary.ValueMetrics
+
+Soundings
+^^^^^^^^^
+
+``POST /analyze/soundings`` analyzes the soundings of limb, occultation, and
+reflectometry instruments. Each is located at its representative tangent or
+specular point and observes the points of the request within ``radius`` of it, so
+the results have the statistics of a coverage analysis, with the same options but
+for ground sample sizes. ``soundings`` counts those within the radius of each
+point, while ``samples`` counts soundings that overlap in time once.
+
+- An occultation lasts while the signal of a navigation satellite passes through
+  the atmosphere, and counts at its representative time.
+- A limb scan lasts its scan duration.
+- A reflection is a sample of the reflected signal of a navigation satellite each
+  ``reflection_step``, and lasts that long. Their number is thus a matter of the
+  step.
+
+Receivers track the navigation satellites of their ``constellations`` in the TAT-C
+catalog (``gps``, ``galileo``, ``glonass``, and ``beidou``), in idealized orbits
+from the start of the analysis. The number and pattern of occultations and
+reflections are representative, but not the time and place of each one.
+
+Every satellite of the request needs a sounder, and its other instruments have no
+soundings. The other analyses instead skip sounders, and refuse satellites with no
+other instrument. A latency analysis thus gives the latency of the observations of
+the other instruments only, but its data volumes include the data rate of sounders,
+as they share the storage and links of the satellite.
+
+.. autopydantic_model:: tatc_app.soundings.schemas.SoundingAnalysisRequest
+
+.. autopydantic_model:: tatc_app.soundings.schemas.SoundingAnalysisResult
+
+.. autopydantic_model:: tatc_app.soundings.schemas.Soundings
+
+.. autopydantic_model:: tatc_app.soundings.schemas.SoundingSource
+
+.. autopydantic_model:: tatc_app.soundings.schemas.SoundingSummary
+
+.. autopydantic_model:: tatc_app.soundings.schemas.SoundingCounts
+
+.. autopydantic_model:: tatc_app.soundings.schemas.SourceCounts
+
+.. autoclass:: tatc_app.soundings.schemas.SoundingKind
+   :members:
+   :undoc-members:
 
 Coincident Observations
 ^^^^^^^^^^^^^^^^^^^^^^^

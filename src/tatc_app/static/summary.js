@@ -216,17 +216,19 @@ export function coverageChart(curve, terms, options) {
 // `options.of`, such as samples) in equal-width bins of a statistic, each
 // column with its own hover and focus tooltip. The axis is labeled by `axis`
 // in a unit (`options.unit`: {label, seconds}, the size of one unit in the
-// histogram's values; by default, a unit of durations in seconds).
+// histogram's values; by default, a unit of durations in seconds), at round values
+// from zero or at `options.ticks`.
 export function histogramChart(histogram, title, subtitle, axis, options) {
   options = options || {};
   const of = options.of || "points";
+  const minEdge = histogram.edges[0];
   const maxEdge = _.last(histogram.edges);
   const unit = options.unit || durationUnit(maxEdge);
   const bins = _.map(histogram.shares, function(share, i) {
     return { from: histogram.edges[i], to: histogram.edges[i + 1], share: share };
   });
   const binLabel = function(bin) {
-    return formatValue(bin.from / unit.seconds) + "–" + formatValue(bin.to / unit.seconds) + " " + unit.label;
+    return formatValue(bin.from / unit.seconds) + (minEdge < 0 ? " to " : "–") + formatValue(bin.to / unit.seconds) + " " + unit.label;
   };
   const chart = chartCard(title, subtitle, {
     columns: [axis + " (" + unit.label + ")", "Share of " + of],
@@ -234,9 +236,11 @@ export function histogramChart(histogram, title, subtitle, axis, options) {
   });
   const yTicks = niceTicks(_.max(histogram.shares) || 1, 4);
   const yMax = _.last(yTicks);
-  const x = function(seconds) { return CHART.left + PLOT.width * seconds / maxEdge; };
+  const x = function(seconds) { return CHART.left + PLOT.width * (seconds - minEdge) / (maxEdge - minEdge); };
   const y = function(share) { return CHART.top + PLOT.height * (1 - share / yMax); };
-  const xTicks = axisTicks(maxEdge, unit, x);
+  const xTicks = options.ticks
+    ? _.map(options.ticks, function(value) { return { x: x(value), label: formatValue(value / unit.seconds) }; })
+    : axisTicks(maxEdge, unit, x);
   drawAxes(chart.svg, yMax, yTicks, xTicks, axis + " (" + unit.label + ")");
 
   const slot = PLOT.width / bins.length;
@@ -555,7 +559,57 @@ function weightingNote(summary) {
     : "Shares and statistics weight each of the " + summary.points.toLocaleString() + " points equally.";
 }
 
-// Renders the summary of coverage (or coincidence, by `terms`, see
+const SOUNDING_KINDS = {
+  limb: "Limb scans",
+  occultation: "Occultations",
+  reflectometry: "Reflections"
+};
+
+// Renders the summary of an analysis of soundings in a container: their numbers,
+// where and when they are, and how they cover the region.
+export function renderSoundingSummary(container, summary) {
+  const counts = summary.soundings;
+  renderCoverageSummary(container, summary, COVERAGE_TERMS.soundings);
+  const root = $(container).children(".summary");
+  root.children(".summary-tiles").first().prepend(
+    statTile("Soundings each day", formatValue(counts.per_day), "within the region"),
+    statTile("Soundings", counts.in_region.toLocaleString(), counts.in_region < counts.total
+      ? "within the region, of " + counts.total.toLocaleString() + " anywhere" : "over the analysis period")
+  );
+  const charts = root.children(".summary-charts").first();
+  if (counts.in_region > 0) {
+    const bands = counts.latitude_shares.length;
+    const hours = counts.local_time_shares.length;
+    charts.append(
+      histogramChart({
+        edges: _.map(_.range(bands + 1), function(i) { return -90 + 180 * i / bands; }),
+        shares: counts.latitude_shares
+      }, "Soundings by latitude", "Within the region", "Latitude",
+      { unit: { label: "°", seconds: 1 }, of: "soundings", ticks: [-90, -60, -30, 0, 30, 60, 90] }),
+      histogramChart({
+        edges: _.map(_.range(hours + 1), function(i) { return 24 * i / hours; }),
+        shares: counts.local_time_shares
+      }, "Soundings by local time of day", "Local (mean solar) time, within the region", "Local time",
+      { unit: { label: "h", seconds: 1 }, of: "soundings", ticks: [0, 6, 12, 18, 24] })
+    );
+  }
+  const sources = $("<div>").insertAfter(charts).append(
+    $("<div>").addClass("summary-section-title").text("Soundings of each instrument")
+  );
+  const rising = _.some(counts.sources, { kind: "occultation" });
+  appendTable(sources, ["Satellite", "Instrument", "Kind", "Soundings", "Within the region"].concat(rising ? ["Rising"] : []),
+    _.map(_.orderBy(counts.sources, "soundings", "desc"), function(s) {
+      return [
+        s.satellite, s.instrument, SOUNDING_KINDS[s.kind], s.soundings.toLocaleString(), s.in_region.toLocaleString()
+      ].concat(rising ? [s.kind == "occultation" && s.soundings ? formatShare(s.rising / s.soundings) : "–"] : []);
+    }));
+  root.append($("<p>").addClass("small text-muted mb-0").text(
+    "A point is sounded by each sounding within " + formatValue(counts.radius / 1000) + " km of it. " +
+    "Soundings that overlap in time count once in times between soundings."
+  ));
+}
+
+// Renders the summary of coverage (or coincidence or soundings, by `terms`, see
 // `COVERAGE_TERMS`) results in a container.
 export function renderCoverageSummary(container, summary, terms) {
   terms = terms || COVERAGE_TERMS.coverage;
@@ -586,7 +640,7 @@ export function renderCoverageSummary(container, summary, terms) {
   if (summary.sample_size) {
     renderSampleSizeSummary(root, summary.sample_size);
   }
-  const type = terms === COVERAGE_TERMS.coincidence ? "coincidence" : "coverage";
+  const type = _.findKey(COVERAGE_TERMS, function(t) { return t === terms; });
   if (summary.event_response) {
     renderResponseSummary(root, summary.event_response, RESPONSE_TERMS[type]);
   }

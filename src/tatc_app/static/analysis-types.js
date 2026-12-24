@@ -8,7 +8,7 @@ import { design } from "./design-state.js";
 import { formatDuration, formatValue, showResultsTable } from "./index.js";
 import { boxPolygon, getCellsSpec, getPointsSpec, getRegionMask } from "./region.js";
 import { readSweep, showSweepData, writeSweep } from "./sweep.js";
-import { memberValueMetrics, renderCoverageSummary, renderLatencySummary, renderRegionSummary } from "./summary.js";
+import { memberValueMetrics, renderCoverageSummary, renderLatencySummary, renderRegionSummary, renderSoundingSummary } from "./summary.js";
 import { COVERAGE_TERMS, RESPONSE_TERMS } from "./terms.js";
 import { viewer } from "./viewer.js";
 
@@ -384,19 +384,38 @@ function pointRows(result, values) {
   });
 }
 
-// Shows the statistics of points of coverage or coincidence results, with
-// those of their sampling sufficiency, ground sample sizes, and event
+// The CSV file of the soundings of a result.
+function soundingExtras(soundings) {
+  const epoch = new Date(soundings.epoch).getTime();
+  return [{
+    label: "Soundings CSV",
+    filename: "soundings.csv",
+    columns: ["satellite", "instrument", "kind", "time", "latitude_deg", "longitude_deg", "transmitter", "direction"],
+    rows: _.map(soundings.time, function(time, i) {
+      const source = soundings.sources[soundings.source[i]];
+      return [
+        source.satellite, source.instrument, source.kind, new Date(epoch + time * 1000).toISOString(),
+        soundings.latitude[i], soundings.longitude[i], soundings.transmitters[soundings.transmitter[i]] || "",
+        { 0: "setting", 1: "rising" }[soundings.rising[i]] || ""
+      ];
+    })
+  }];
+}
+
+// Shows the statistics of points of coverage, coincidence, or sounding results,
+// with those of their sampling sufficiency, ground sample sizes, and event
 // response, if assessed.
 function showCoverageData(analysis, onCompare) {
   const result = analysis.result;
   const terms = COVERAGE_TERMS[analysis.type];
   const coincidence = analysis.type == "coincidence";
+  const soundings = analysis.type == "soundings";
   const sufficiency = result.summary && result.summary.sufficiency;
   const sampleSize = result.summary && result.summary.sample_size;
   const eventResponse = result.summary && result.summary.event_response;
   const km = function(meters) { return meters === null || meters === undefined ? null : meters / 1000; };
-  let columns = pointColumns(analysis.type).concat([
-    { title: coincidence ? "Mean coincidence duration (s)" : "Mean access (s)", key: "access_s", format: fixed2 },
+  let columns = pointColumns(analysis.type).concat(soundings ? [{ title: "Soundings", key: "soundings" }] : [], [
+    { title: coincidence || soundings ? terms.access + " (s)" : "Mean access (s)", key: "access_s", format: fixed2 },
     { title: terms.revisitAxis + " (h)", key: "revisit_h", format: fixed2 }
   ]);
   if (sufficiency) {
@@ -426,10 +445,10 @@ function showCoverageData(analysis, onCompare) {
   }
   columns = columns.concat(responseColumns(eventResponse));
   showResultsTable({
-    title: coincidence ? "Coincidence Statistics" : "Coverage Statistics",
+    title: { coverage: "Coverage", coincidence: "Coincidence", soundings: "Sounding" }[analysis.type] + " Statistics",
     columns: columns,
     rows: pointRows(result, function(p) {
-      return _.assign({ access_s: p.access, revisit_h: hours(p.revisit) }, sufficiency ? {
+      return _.assign({ access_s: p.access, revisit_h: hours(p.revisit), soundings: p.soundings }, sufficiency ? {
         relative_error_pct: percent(p.relative_error),
         sampling_error: p.sampling_error,
         effective_samples: p.effective_samples,
@@ -447,12 +466,20 @@ function showCoverageData(analysis, onCompare) {
     filename: analysis.type + "-points",
     note: (coincidence
       ? "Statistics of the coincident observations of each point over the analysis period: periods when enough platforms observe it at once."
+      : soundings
+      ? "Statistics of the soundings within the radius of each point over the analysis period. Those that overlap in time count once in times sounded."
       : "Statistics of each point over the analysis period. Overlapping observations by several satellites count once.") +
       (sufficiency ? " " + terms.revisitAxis + " runs from the end of one to the start of the next; times between samples run between their midpoints." : "") +
       responseNote(eventResponse, analysis.type),
-    summary: result.summary ? function(container) { renderCoverageSummary(container, result.summary, terms); } : null,
+    summary: result.summary ? function(container) {
+      if (soundings) {
+        renderSoundingSummary(container, result.summary);
+      } else {
+        renderCoverageSummary(container, result.summary, terms);
+      }
+    } : null,
     onCompare: onCompare,
-    extras: memberValueExtras(result.summary, analysis.type)
+    extras: (soundings ? soundingExtras(result.soundings) : []).concat(memberValueExtras(result.summary, analysis.type))
   });
 }
 
@@ -464,7 +491,8 @@ function showCoverageData(analysis, onCompare) {
 // whether it shows its results with a layer of targets (points and cells
 // colored by a metric, see `DISPLAY_MODES`). `readInputs(base)` adds its
 // inputs to the inputs shared by all analyses (see `getBasePayload`),
-// throwing an `InputError` if invalid. The viewer animates results, unless
+// throwing an `InputError` if invalid. It takes the sounders of satellites if
+// `sounders`, or else their other instruments. The viewer animates results, unless
 // `animated` is false. `showData(analysis, onCompare)`
 // shows its results (see `analysisResult`).
 export const ANALYSES = {
@@ -632,6 +660,41 @@ export const ANALYSES = {
         }
       });
     }
+  },
+  soundings: {
+    label: "Soundings",
+    description: "Radio occultations, limb scans, and reflections of navigation signals by the checked sounders, " +
+      "and how they cover a grid of points. Animates soundings accumulating, or shows final statistics.",
+    region: true,
+    grid: true,
+    targetLayer: true,
+    sounders: true,
+    endpoint: "/analyze/soundings",
+    readInputs: function(base) {
+      const radius = Number($("#soundings-radius").val());
+      const step = Number($("#soundings-step").val());
+      if (!(radius > 0 && radius <= 2000)) {
+        throw new InputError("The radius of a sounding must be positive, up to 2000 km.");
+      }
+      if (!(Number.isInteger(step) && step >= 1 && step <= 3600)) {
+        throw new InputError("The step of reflections must be a whole number of seconds from 1 to 3600.");
+      }
+      return _.assign(base, readGrid(), {
+        radius: radius * 1000,
+        reflection_step: step,
+        sufficiency: readSufficiency(),
+        event_response: readEventResponse(),
+        member_value: readMemberValue()
+      });
+    },
+    writeInputs: function(request) {
+      $("#soundings-radius").val(inputNumber((request.radius || 250e3) / 1000));
+      $("#soundings-step").val(inputNumber(request.reflection_step || 60));
+      writeSufficiency(request.sufficiency);
+      writeEventResponse(request.event_response);
+      writeMemberValue(request.member_value);
+    },
+    showData: showCoverageData
   },
   latency: {
     label: "Data Latency (Ground Stations)",

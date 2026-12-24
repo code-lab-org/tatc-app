@@ -6,7 +6,18 @@ Shared schemas of analysis requests and results.
 
 from datetime import timedelta
 from enum import Enum
-from typing import Annotated, Any, Dict, List, Optional, Sequence, Tuple, TypeVar, Union
+from typing import (
+    Annotated,
+    Any,
+    ClassVar,
+    Dict,
+    List,
+    Optional,
+    Sequence,
+    Tuple,
+    TypeVar,
+    Union,
+)
 
 import pandas as pd
 from pydantic import (
@@ -22,7 +33,12 @@ from tatc.schemas import Point, Satellite
 
 from .. import limits
 from ..generation.schemas import Cell, CellGenerator, PointGenerator, TimeGenerator
-from ..satellites import SpaceSystemInput, check_unique_names, generate_members
+from ..satellites import (
+    SpaceSystemInput,
+    check_unique_names,
+    generate_members,
+    validate_views,
+)
 from ..utils.schemas import CamelModel
 from .summary import MemberKind
 from .tracks import OrbitTracks
@@ -321,6 +337,10 @@ class PointsCellsAnalysisRequest(AnalysisRequest):
     into cells (coverage and latency analyses).
     """
 
+    # whether the analysis is of soundings, rather than of the views of
+    # instruments
+    analyzes_soundings: ClassVar[bool] = False
+
     points: Union[List[Point], PointGenerator] = Field(
         ..., description="Points from which to collect observations."
     )
@@ -332,6 +352,15 @@ class PointsCellsAnalysisRequest(AnalysisRequest):
         description="Options to also measure the value of each member of the design "
         "(`null` to skip it).",
     )
+
+    @model_validator(mode="after")
+    def validate_instruments(self) -> "PointsCellsAnalysisRequest":
+        """
+        Validates every satellite and constellation has instruments to analyze.
+        """
+        if not self.analyzes_soundings:
+            validate_views(self.satellites)
+        return self
 
     @model_validator(mode="after")
     def validate_counts(self) -> "PointsCellsAnalysisRequest":

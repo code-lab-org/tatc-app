@@ -20,6 +20,7 @@ from ..coincidence.schemas import CoincidenceAnalysisRequest
 from ..coverage.schemas import CoverageAnalysisRequest
 from ..latency.schemas import LatencyAnalysisRequest
 from ..overflight.schemas import OverflightAnalysisRequest
+from ..soundings.schemas import SoundingAnalysisRequest, SoundingSummary
 from ..swaths.schemas import SwathAnalysisRequest
 from ..swaths.summary import RegionSummary
 from ..sweep.schemas import SweepRequest, SweepSummary
@@ -47,6 +48,7 @@ REQUEST_MODELS = {
     AnalysisType.swaths: SwathAnalysisRequest,
     AnalysisType.latency: LatencyAnalysisRequest,
     AnalysisType.access: OverflightAnalysisRequest,
+    AnalysisType.soundings: SoundingAnalysisRequest,
     AnalysisType.sweep: SweepRequest,
 }
 
@@ -56,6 +58,7 @@ SUMMARY_MODELS = {
     AnalysisType.coincidence: CoverageSummary,
     AnalysisType.latency: LatencySummary,
     AnalysisType.swaths: RegionSummary,
+    AnalysisType.soundings: SoundingSummary,
     AnalysisType.sweep: SweepSummary,
 }
 

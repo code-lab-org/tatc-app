@@ -13,6 +13,7 @@ import { clearCzmlLayer, createColorScale, getCzmlLayer, loadCzmlLayer, renderCo
 import { canCompareRuns, openRunsDialog } from "./library.js";
 import { getArcType, showRegion, updateRegionControls } from "./region.js";
 import { renderSiteEntities, siteSource } from "./sites.js";
+import { SoundingLayer } from "./sounding-layer.js";
 import { TargetLayer } from "./target-layer.js";
 import { cancelAnalysis, runAnalysis } from "./tasks.js";
 import { COVERAGE_TERMS } from "./terms.js";
@@ -20,6 +21,7 @@ import { viewer } from "./viewer.js";
 
 export let analysisResult = null; // {type, result, taskId, payload, design, duration}
 let targetLayer = null;
+let soundingLayer = null;
 
 function hasTargetLayer(type) {
   return ANALYSES[type].targetLayer;
@@ -95,6 +97,10 @@ function clearAnalysisLayers() {
     targetLayer.destroy();
     targetLayer = null;
   }
+  if (soundingLayer) {
+    soundingLayer.destroy();
+    soundingLayer = null;
+  }
   clearCzmlLayer("analysis");
   showLegend(false);
 }
@@ -110,6 +116,7 @@ function showLegend(show) {
 function renderLegend(type, scale, unit) {
   $(".legend-mode").hide();
   $("#" + type + "-mode").show();
+  $("#legend-soundings-control").toggle(Boolean(soundingLayer));
   renderColorbar($("#legend-colorbar"), scale);
   $("#legend-min").text(formatNumber(scale.min) + " " + unit);
   $("#legend-max").text(formatNumber(scale.max) + " " + unit);
@@ -141,6 +148,9 @@ function dropStaleAnalysis() {
 function showAnalysisLayers(show) {
   if (targetLayer) {
     targetLayer.show(show);
+  }
+  if (soundingLayer) {
+    soundingLayer.show(show && $("#legend-soundings").is(":checked"));
   }
   showCzmlLayer("analysis", show);
   // the target layer shows a legend
@@ -274,7 +284,7 @@ function coverageDisplayModes(terms, event) {
   ].concat(RESPONSE_DISPLAY_MODES);
 }
 
-// The display modes of coverage, coincidence, and latency results (in the
+// The display modes of coverage, coincidence, sounding, and latency results (in the
 // order of their selects). An animated mode computes the value of each point
 // at a time from the target layer, and a final mode shows a (scaled)
 // property of each point and cell. `range(features)` gives the default color
@@ -283,6 +293,11 @@ function coverageDisplayModes(terms, event) {
 const DISPLAY_MODES = {
   coverage: coverageDisplayModes(COVERAGE_TERMS.coverage, "observation"),
   coincidence: coverageDisplayModes(COVERAGE_TERMS.coincidence, "coincidence"),
+  soundings: [{
+    value: "soundings", label: "Soundings within the radius (final)", unit: "",
+    property: "soundings",
+    range: rangeFromZero("soundings")
+  }].concat(coverageDisplayModes(COVERAGE_TERMS.soundings, "sounding")),
   latency: [
     {
       value: "pending", label: "Observations awaiting downlink (animated)", unit: "",
@@ -360,15 +375,25 @@ function readAnalysisRequest(type) {
   if (getSatellites().length == 0) {
     throw new InputError("Add a satellite or constellation in the Design tab.");
   }
-  const inputs = getFilteredInputs();
+  const sounders = Boolean(ANALYSES[type].sounders);
+  const inputs = getFilteredInputs(sounders);
   if (inputs.satellites.length == 0) {
-    throw new InputError("Check at least one satellite and instrument to analyze.");
+    throw new InputError(inputs.skipped.length == 0
+      ? "Check at least one satellite and instrument to analyze."
+      : sounders
+      ? "Check at least one satellite with a sounder (a radio occultation, limb scan, or GNSS reflectometry instrument)."
+      : "The checked satellites carry only sounders, which the Soundings analysis takes.");
+  }
+  if (inputs.skipped.length) {
+    $("#analysis-skipped").text("Leaves out " + inputs.skipped.join(", ") + ", with " +
+      (sounders ? "no sounder." : "only sounders.")).show();
   }
   return ANALYSES[type].readInputs(getBasePayload(inputs));
 }
 
 function runSelectedAnalysis() {
   const type = getAnalysisType();
+  $("#analysis-skipped").hide();
   let payload;
   try {
     payload = readAnalysisRequest(type);
@@ -430,6 +455,10 @@ export function startAnalysis(type, payload, designSnapshot) {
           cellTargets: result.cell_targets,
           arcType: arcType
         });
+        if (result.soundings) {
+          soundingLayer = new SoundingLayer(result);
+          soundingLayer.show($("#legend-soundings").is(":checked"));
+        }
         updateDisplayModes(type, result);
         applyDisplayMode();
       }
@@ -506,6 +535,7 @@ function updateRegionPanel(showResults) {
 
 function changeAnalysisType() {
   const type = getAnalysisType();
+  $("#analysis-skipped").hide();
   $(".analysis-panel").removeClass("shown");
   $(".analysis-panel[data-analysis~='" + type + "']").addClass("shown");
   $("#analysis-description").text(ANALYSES[type].description);
@@ -586,7 +616,12 @@ export function setupAnalysis() {
   });
   $("#analysis-run").click(runSelectedAnalysis);
   $("#analysis-data").click(showAnalysisData);
-  $("#coverage-mode, #coincidence-mode, #latency-mode").change(function() {
+  $("#legend-soundings").change(function() {
+    if (soundingLayer) {
+      soundingLayer.show($(this).is(":checked"));
+    }
+  });
+  $("#coverage-mode, #coincidence-mode, #soundings-mode, #latency-mode").change(function() {
     $("#colorbar-custom").prop("checked", false);
     $("#colorbar-range").hide();
     applyDisplayMode();

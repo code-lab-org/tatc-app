@@ -67,6 +67,7 @@ app = Celery(
         "tatc_app.generation.tasks",
         "tatc_app.latency.tasks",
         "tatc_app.overflight.tasks",
+        "tatc_app.soundings.tasks",
         "tatc_app.swaths.tasks",
         "tatc_app.sweep.tasks",
         "tatc_app.tracking.tasks",

@@ -18,6 +18,7 @@ from ..analysis.schemas import (
 )
 from ..analysis.summary import CoverageSummary
 from ..analysis.timeline import Timeline
+from ..satellites import is_sounder
 from ..utils.schemas import CamelModel
 
 
@@ -124,7 +125,7 @@ class CoverageAnalysisRequest(PointsCellsAnalysisRequest):
                 f"{member.name} ({instrument.name})"
                 for member in self.get_members()
                 for instrument in member.instruments
-                if not is_sized(instrument)
+                if not is_sized(instrument) and not is_sounder(instrument)
             }
         )
         if unsized:

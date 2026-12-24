@@ -67,6 +67,13 @@ MAX_VALUED_MEMBERS = int(_env_number("TATC_MAX_VALUED_MEMBERS", 100))
 MAX_SWEEP_DESIGNS = int(_env_number("TATC_MAX_SWEEP_DESIGNS", 200))
 MAX_SWEEP_POINTS = int(_env_number("TATC_MAX_SWEEP_POINTS", 100_000))
 
+# maximum number of soundings of an analysis (as estimated), and of the
+# observations of points by them (points times the soundings within the radius)
+MAX_SOUNDINGS = int(_env_number("TATC_MAX_SOUNDINGS", 250_000))
+MAX_SOUNDING_OBSERVATIONS = int(
+    _env_number("TATC_MAX_SOUNDING_OBSERVATIONS", 2_000_000)
+)
+
 # maximum number of analyses each user may have running at once (0 for no limit)
 MAX_ACTIVE_ANALYSES = int(_env_number("TATC_MAX_ACTIVE_ANALYSES", 3))
 
