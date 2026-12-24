@@ -6,6 +6,7 @@ satellites and constellations, each with its coverage, size, and cost.
 """
 
 import math
+from copy import deepcopy
 from datetime import timedelta
 from itertools import product
 from typing import Annotated, Any, Dict, List, NamedTuple, Optional, Union
@@ -13,13 +14,15 @@ from typing import Annotated, Any, Dict, List, NamedTuple, Optional, Union
 from pydantic import (
     BaseModel,
     Field,
+    ModelWrapValidatorHandler,
+    PrivateAttr,
     StringConstraints,
     TypeAdapter,
     ValidationError,
     field_validator,
     model_validator,
 )
-from tatc.schemas import Point
+from tatc.schemas import ConicalInstrument, Point
 
 from .. import limits
 from ..analysis.schemas import EventResponseOptions, PeriodRequest, check_listed
@@ -194,16 +197,38 @@ def _get(data: Any, keys: List[Union[str, int]]) -> Any:
     return data
 
 
-def _set(data: Any, keys: List[Union[str, int]], value: Any) -> None:
+def _set(data: Any, defaults: Any, keys: List[Union[str, int]], value: Any) -> None:
     """
     Sets a value nested in lists and dictionaries, adding those of properties
-    that are not set (such as `resources`).
+    that are not set: with their defaults (such as of `instruments`), if any, or
+    else empty (such as `resources`).
     """
     for key in keys[:-1]:
-        if data[key] is None:
-            data[key] = {}
+        defaults = None if defaults is None else defaults[key]
+        if isinstance(data, dict) and data.get(key) is None:
+            data[key] = {} if defaults is None else deepcopy(defaults)
         data = data[key]
     data[keys[-1]] = value
+
+
+def _check_cones(system: SpaceSystem) -> None:
+    """
+    Checks the cone of each conical instrument is within its field of regard,
+    as it observes nothing otherwise.
+
+    Raises:
+        ValueError: if one is not.
+    """
+    for instrument in system.instruments:
+        if (
+            isinstance(instrument, ConicalInstrument)
+            and 2 * instrument.cone_angle > instrument.field_of_regard
+        ):
+            raise ValueError(
+                f"The cone of '{instrument.name}' of '{system.name}' is outside its "
+                f"field of regard ({instrument.field_of_regard:g} degrees): leave "
+                "the field of regard blank to derive it from the cone."
+            )
 
 
 def _is_same(value: Any, other: Any) -> bool:
@@ -253,6 +278,24 @@ class SweepRequest(PeriodRequest):
         description="Costs of the satellites and constellations with swept "
         "parameters (`null` to skip them).",
     )
+
+    # the satellites and constellations as given, without the properties that
+    # TAT-C derives from others (which differ among designs)
+    _given: List[Any] = PrivateAttr(default_factory=list)
+
+    @model_validator(mode="wrap")
+    @classmethod
+    def keep_given(
+        cls, data: Any, handler: ModelWrapValidatorHandler["SweepRequest"]
+    ) -> "SweepRequest":
+        """
+        Keeps the satellites and constellations as given.
+        """
+        given = deepcopy(data.get("satellites")) if isinstance(data, dict) else None
+        request = handler(data)
+        if given is not None:
+            request._given = list(given)
+        return request
 
     @model_validator(mode="after")
     def validate_points(self) -> "SweepRequest":
@@ -314,12 +357,13 @@ class SweepRequest(PeriodRequest):
         """
         swept: Dict[int, dict] = {}
         for parameter, value in zip(self.parameters, values):
-            if parameter.system not in swept:
+            index = parameter.system
+            defaults = self.satellites[index].model_dump(mode="json")
+            if index not in swept:
+                given = self._given[index] if self._given else None
                 # (a copy, as the values of other designs differ)
-                swept[parameter.system] = self.satellites[parameter.system].model_dump(
-                    mode="json"
-                )
-            _set(swept[parameter.system], parameter.keys, value)
+                swept[index] = deepcopy(given) if isinstance(given, dict) else defaults
+            _set(swept[index], defaults, parameter.keys, value)
         try:
             systems = [
                 (
@@ -329,6 +373,8 @@ class SweepRequest(PeriodRequest):
                 )
                 for i, system in enumerate(self.satellites)
             ]
+            for i in swept:
+                _check_cones(systems[i])
             for parameter, value in zip(self.parameters, values):
                 system = systems[parameter.system]
                 try:

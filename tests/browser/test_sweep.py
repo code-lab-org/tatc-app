@@ -146,6 +146,21 @@ def test_sweep(page):
     close_dialog(page, "#results-dialog")
 
 
+def test_sweep_without_points(page):
+    # a country smaller than the distance between points has none, so designs
+    # have a size but no metrics of their coverage
+    open_sweep(page)
+    page.wait_for_function(
+        "document.querySelectorAll('#region-countries option').length > 100"
+    )
+    page.select_option("#region-type", "LUX")
+    add_parameter(page, "orbit.mean_altitude", "500, 700")
+    run_sweep(page)
+    assert page.locator("#results-table tbody tr").count() == 2
+    assert page.input_value("#sweep-x") == "satellites"
+    assert page.input_value("#sweep-y") == "launch_mass"
+
+
 def test_sweep_inputs(page):
     open_sweep(page)
 
