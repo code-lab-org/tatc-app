@@ -11,6 +11,12 @@ by `__version__` in `src/tatc_app/__init__.py`.
 
 ### Added
 
+- Value of each member of a design, of coverage, coincidence, and latency
+  analyses (`memberValue` of their requests): how the share of the region
+  observed (or downlinked), the mean revisit (or latency), and any event
+  response change without each satellite, or each satellite or constellation,
+  and without each ground station and relay, for up to
+  `TATC_MAX_VALUED_MEMBERS` members (100 by default).
 - Latency analyses downlink observations through relays and crosslinks, and
   include processing times:
   - Relays (`relays` of requests) of geostationary satellites, such as NASA's

@@ -1,0 +1,418 @@
+from datetime import datetime, timedelta, timezone
+from unittest import mock
+
+from tatc.schemas import (
+    CircularOrbit,
+    Crosslinks,
+    GeosynchronousOrbit,
+    GroundStation,
+    Instrument,
+    PointedInstrument,
+    Relay,
+    Satellite,
+    WalkerConstellation,
+)
+
+from tatc_app import limits
+from tatc_app.analysis import endpoints
+from tatc_app.analysis.schemas import EventResponseOptions, MemberValueOptions
+from tatc_app.coincidence.schemas import (
+    CoincidenceAnalysisRequest,
+    CoincidenceAnalysisResult,
+)
+from tatc_app.coverage.schemas import (
+    CoverageAnalysisRequest,
+    CoverageAnalysisResult,
+    SampleSizeOptions,
+)
+from tatc_app.generation.schemas import CellGenerator, PointGenerator
+from tatc_app.latency.schemas import LatencyAnalysisRequest, LatencyAnalysisResult
+
+from .base import TatcTestCase
+
+START = datetime(2026, 1, 1, tzinfo=timezone.utc)
+HOUR = timedelta(hours=1)
+
+
+def coverage_metrics(summary) -> dict:
+    """Gets the metrics of the summary of a coverage analysis."""
+    return {
+        "observed": summary.observed,
+        "revisited": summary.revisited,
+        "revisit": summary.revisit and summary.revisit.mean,
+        **response_metrics(summary),
+    }
+
+
+def latency_metrics(summary) -> dict:
+    """Gets the metrics of the summary of a latency analysis."""
+    return {
+        "downlinked": summary.downlinked,
+        "latency": summary.latency and summary.latency.mean,
+        **response_metrics(summary),
+    }
+
+
+def response_metrics(summary) -> dict:
+    """Gets the metrics of the event response of a summary, if assessed."""
+    response = summary.event_response
+    if response is None:
+        return {}
+    return {
+        "responded": response.responded,
+        "response": response.response and response.response.mean,
+        "within_deadline": response.within_deadline,
+    }
+
+
+class MemberValueTestCase(TatcTestCase):
+    """
+    The value of each member is the same as of analyses of the design without it.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.constellation = WalkerConstellation(
+            name="W",
+            orbit=CircularOrbit(mean_altitude=800e3, inclination=60, epoch=START),
+            instruments=[Instrument(name="I", field_of_regard=110.0)],
+            number_satellites=4,
+            number_planes=2,
+        )
+        self.satellite = Satellite(
+            name="S",
+            orbit=CircularOrbit(mean_altitude=600e3, inclination=97, epoch=START),
+            instruments=[Instrument(name="J", field_of_regard=100.0)],
+        )
+        self.stations = [
+            GroundStation(name="Svalbard", latitude=78.23, longitude=15.4),
+            GroundStation(name="Wallops", latitude=37.9, longitude=-75.5),
+        ]
+        self.relays = [
+            Relay(
+                # (of the same name as a station)
+                name=name,
+                satellites=[
+                    Satellite(
+                        name=f"{name} satellite",
+                        orbit=GeosynchronousOrbit(longitude=longitude, epoch=START),
+                    )
+                ],
+            )
+            for name, longitude in (("Wallops", -120), ("East", 60))
+        ]
+
+    def options(self, **options) -> dict:
+        return {
+            "satellites": [self.constellation, self.satellite],
+            "start": START,
+            "end": START + timedelta(hours=8),
+            "points": PointGenerator(method="equally_spaced", distance=4000e3),
+            "cells": CellGenerator(method="equally_spaced", distance=8000e3),
+            "event_response": EventResponseOptions(deadline=2 * HOUR),
+            **options,
+        }
+
+    def coverage(self, **options):
+        return self.analysis_result(
+            "/analyze/coverage",
+            CoverageAnalysisRequest(**self.options(**options)),
+            CoverageAnalysisResult,
+        ).summary
+
+    def coincidence(self, **options):
+        return self.analysis_result(
+            "/analyze/coincidence",
+            CoincidenceAnalysisRequest(
+                **self.options(**{"max_time_difference": HOUR, **options})
+            ),
+            CoincidenceAnalysisResult,
+        ).summary
+
+    def latency(self, **options):
+        return self.analysis_result(
+            "/analyze/latency",
+            LatencyAnalysisRequest(
+                **self.options(**{"stations": self.stations, **options})
+            ),
+            LatencyAnalysisResult,
+        ).summary
+
+    def assert_metrics(self, actual, expected: dict, message: str) -> None:
+        actual = actual.model_dump()
+        for name, value in expected.items():
+            if value is None:
+                self.assertIsNone(actual[name], f"{message}: {name}")
+            else:
+                self.assertIsNotNone(actual[name], f"{message}: {name}")
+                self.assertAlmostEqual(
+                    actual[name],
+                    value,
+                    # (results serialize times to the nearest millisecond)
+                    delta=1e-6 * max(1, abs(value)) + (1e-2 if value > 1 else 0),
+                    msg=f"{message}: {name}",
+                )
+        # the analysis gives no other metric
+        others = {k for k, v in actual.items() if v is not None} - set(expected)
+        self.assertEqual(others, set(), message)
+
+    def assert_same(self, actual, expected, path: str) -> None:
+        """Checks JSON values are the same, but for the rounding of sums."""
+        self.assertEqual(type(actual), type(expected), path)
+        if isinstance(actual, dict):
+            self.assertEqual(set(actual), set(expected), path)
+            for key, value in actual.items():
+                self.assert_same(value, expected[key], f"{path}.{key}")
+        elif isinstance(actual, list):
+            self.assertEqual(len(actual), len(expected), path)
+            for i, value in enumerate(actual):
+                self.assert_same(value, expected[i], f"{path}[{i}]")
+        elif isinstance(actual, float):
+            self.assertAlmostEqual(
+                actual, expected, delta=1e-9 * max(1, abs(actual)), msg=path
+            )
+        else:
+            self.assertEqual(actual, expected, path)
+
+    def assert_member_value(self, analyze, metrics, leave_out="members", **options):
+        """
+        Checks the value of each member against an analysis without it (of the
+        satellites, by excluding them), and returns it.
+        """
+        # in several tasks, each of a chunk of points
+        with mock.patch.object(endpoints, "CHUNK_SIZE", 20):
+            summary = analyze(
+                member_value=MemberValueOptions(satellites=leave_out), **options
+            )
+        value = summary.member_value
+        self.assert_metrics(value.design, metrics(summary), "design")
+        for member in value.members:
+            without = dict(options)
+            if member.satellites is not None:
+                without["exclude_members"] = options.get("exclude_members", []) + (
+                    [f"W {i + 1}" for i in range(4)]
+                    if member.name == "W"
+                    else [member.name]
+                )
+            else:
+                kind = "relays" if member.kind == "relay" else "stations"
+                without[kind] = [
+                    target
+                    for target in options.get(kind, self.stations)
+                    if target.name != member.name
+                ]
+            expected = analyze(**without)
+            self.assertIsNone(expected.member_value)
+            self.assert_metrics(
+                member.without, metrics(expected), f"{member.kind.value} {member.name}"
+            )
+        return value
+
+    def test_coverage(self):
+        value = self.assert_member_value(self.coverage, coverage_metrics)
+        self.assertEqual(
+            [(m.name, m.kind.value, m.satellites) for m in value.members],
+            [(f"W {i + 1}", "satellite", 1) for i in range(4)]
+            + [("S", "satellite", 1)],
+        )
+        # each is worth something
+        for member in value.members:
+            self.assertLess(member.without.responded, value.design.responded)
+
+    def test_coverage_of_systems(self):
+        value = self.assert_member_value(
+            self.coverage,
+            coverage_metrics,
+            "systems",
+            event_response=None,
+            exclude_members=["W 2"],
+        )
+        self.assertEqual(
+            [(m.name, m.kind.value, m.satellites) for m in value.members],
+            [("W", "constellation", 3), ("S", "satellite", 1)],
+        )
+
+    def test_coverage_with_sample_size(self):
+        pointed = self.satellite.model_copy(
+            update={
+                "instruments": [
+                    PointedInstrument(
+                        name="P",
+                        field_of_regard=100.0,
+                        along_track_field_of_view=2,
+                        cross_track_field_of_view=100,
+                        along_track_pixels=20,
+                        cross_track_pixels=1000,
+                    )
+                ]
+            }
+        )
+        other = pointed.model_copy(
+            update={
+                "name": "T",
+                "orbit": CircularOrbit(
+                    mean_altitude=900e3, inclination=70, epoch=START
+                ),
+            }
+        )
+        value = self.assert_member_value(
+            lambda **options: self.coverage(
+                **{
+                    **options,
+                    "satellites": [pointed, other],
+                    "sample_size": SampleSizeOptions(max_sample_size=3000),
+                }
+            ),
+            coverage_metrics,
+        )
+        everything = self.coverage(satellites=[pointed, other])
+        self.assertLess(value.design.responded, everything.event_response.responded)
+
+    def test_only_member(self):
+        # nothing is observed without the only satellite
+        summary = self.coverage(
+            satellites=[self.satellite], member_value=MemberValueOptions()
+        )
+        (member,) = summary.member_value.members
+        self.assert_metrics(
+            member.without,
+            {
+                "observed": 0,
+                "revisited": 0,
+                "revisit": None,
+                "responded": 0,
+                "response": None,
+                "within_deadline": 0,
+            },
+            "only",
+        )
+        summary = self.latency(
+            satellites=[self.satellite],
+            stations=self.stations[:1],
+            crosslinks=Crosslinks(),
+            member_value=MemberValueOptions(),
+        )
+        self.assertGreater(summary.member_value.design.downlinked, 0)
+        self.assertEqual(len(summary.member_value.members), 2)
+        for member in summary.member_value.members:
+            self.assert_metrics(
+                member.without,
+                {
+                    "downlinked": 0,
+                    "latency": None,
+                    "responded": 0,
+                    "response": None,
+                    "within_deadline": 0,
+                },
+                member.name,
+            )
+
+    def test_coincidence(self):
+        self.assert_member_value(self.coincidence, coverage_metrics)
+
+    def test_coincidence_of_systems(self):
+        # a constellation does not coincide with itself
+        summary = self.coincidence(
+            platforms="systems", member_value=MemberValueOptions(satellites="systems")
+        )
+        self.assertGreater(summary.member_value.design.observed, 0)
+        for member in summary.member_value.members:
+            self.assertEqual(member.without.observed, 0)
+        # but the rest of three systems do with each other
+        third = self.satellite.model_copy(
+            update={
+                "name": "T",
+                "orbit": CircularOrbit(
+                    mean_altitude=700e3, inclination=30, epoch=START
+                ),
+            }
+        )
+        value = self.assert_member_value(
+            self.coincidence,
+            coverage_metrics,
+            "systems",
+            platforms="systems",
+            satellites=[self.constellation, self.satellite, third],
+        )
+        self.assertEqual([m.name for m in value.members], ["W", "S", "T"])
+        for member in value.members[1:]:
+            self.assertGreater(member.without.observed, 0)
+
+    def test_latency(self):
+        value = self.assert_member_value(self.latency, latency_metrics)
+        self.assertEqual(
+            [(m.name, m.kind.value) for m in value.members[-2:]],
+            [("Svalbard", "ground_station"), ("Wallops", "ground_station")],
+        )
+
+    def test_latency_with_relays(self):
+        value = self.assert_member_value(
+            self.latency,
+            latency_metrics,
+            "systems",
+            relays=self.relays,
+            during_contact="immediate",
+            processing=timedelta(minutes=20),
+            onboard_processing=timedelta(minutes=5),
+        )
+        self.assertEqual(
+            [(m.name, m.kind.value) for m in value.members],
+            [
+                ("W", "constellation"),
+                ("S", "satellite"),
+                ("Svalbard", "ground_station"),
+                ("Wallops", "ground_station"),
+                ("Wallops", "relay"),
+                ("East", "relay"),
+            ],
+        )
+
+    def test_latency_with_crosslinks(self):
+        value = self.assert_member_value(
+            self.latency,
+            latency_metrics,
+            stations=self.stations,
+            relays=self.relays[:1],
+            crosslinks=Crosslinks(crosslink_time=timedelta(seconds=10)),
+        )
+        self.assertGreater(value.design.downlinked, 0)
+
+    def test_same_results(self):
+        # measuring the value of members changes nothing else
+        for path, model, options in (
+            ("coverage", CoverageAnalysisRequest, {}),
+            ("latency", LatencyAnalysisRequest, {"stations": self.stations}),
+        ):
+            plain, valued = (
+                self.analysis_result(
+                    f"/analyze/{path}",
+                    model(**self.options(member_value=value, **options)),
+                )
+                for value in (None, MemberValueOptions())
+            )
+            self.assertNotIn("member_value", plain["summary"])
+            self.assertIsNotNone(valued["summary"].pop("member_value"))
+            for key in ("summary", "points", "cells"):
+                self.assert_same(plain[key], valued[key], f"{path} {key}")
+            self.assertEqual(
+                sorted(plain["timeline"]["start"]), sorted(valued["timeline"]["start"])
+            )
+
+    def test_invalid_requests(self):
+        base = LatencyAnalysisRequest(
+            **self.options(stations=self.stations, relays=self.relays)
+        ).model_dump(mode="json")
+        response = self.client.post(
+            "/analyze/latency", json=base | {"memberValue": {"satellites": "planes"}}
+        )
+        self.assertEqual(response.status_code, 422)
+        # five satellites, two stations, and two relays
+        with mock.patch.object(limits, "MAX_VALUED_MEMBERS", 8):
+            response = self.client.post(
+                "/analyze/latency", json=base | {"memberValue": {}}
+            )
+            self.assertEqual(response.status_code, 422)
+            self.assertIn("Too many members", response.text)
+            LatencyAnalysisRequest.model_validate(
+                base | {"memberValue": {"satellites": "systems"}}
+            )

@@ -15,6 +15,7 @@ from pydantic import BaseModel
 from ..analysis.endpoints import (
     add_result_routes,
     chunk,
+    dump_value_settings,
     enqueue_analysis,
     serialize_members,
 )
@@ -67,6 +68,7 @@ def combine_coverage_signature(
         sufficiency=_dump(request.sufficiency),
         sample_size=_dump(request.sample_size) if sized else None,
         event_response=_dump(request.event_response),
+        value=dump_value_settings(request),
     )
 
 
@@ -99,6 +101,7 @@ def enqueue_coverage_analysis(
                 request.start.isoformat(),
                 request.end.isoformat(),
                 sample_size=_dump(request.sample_size),
+                value=dump_value_settings(request),
             )
             for points_chunk in chunk(points)
         ],

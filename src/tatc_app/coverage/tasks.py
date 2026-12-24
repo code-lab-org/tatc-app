@@ -6,7 +6,7 @@ Task specifications for coverage analysis endpoints.
 
 import json
 from datetime import datetime
-from typing import List, Optional, Tuple, Union
+from typing import List, NamedTuple, Optional
 
 import geopandas as gpd
 import pandas as pd
@@ -44,9 +44,9 @@ from ..analysis.tasks import (
     untag,
 )
 from ..analysis.timeline import build_timeline
+from ..analysis.value import ValueSettings, summarize_member_value, total_coverage
 from ..utils.serialization import (
     concat,
-    empty_frame,
     from_geojson,
     to_geojson,
     to_response_json,
@@ -67,18 +67,57 @@ OBSERVATION_COLUMNS = [
 ]
 
 
+class SizedObservations(NamedTuple):
+    """
+    The observations of points by each satellite, and the sample sizes of the
+    observed points (see `sample_sizes.summarize_point_sizes`; of all their
+    observations, before any are dropped), if sized.
+    """
+
+    observations: gpd.GeoDataFrame
+    sizes: Optional[pd.DataFrame]
+
+
+def parse_observations(data: str) -> gpd.GeoDataFrame:
+    """
+    Deserializes aggregated observations.
+    """
+    return from_geojson(
+        data,
+        datetimes=["start", "epoch", "end"],
+        timedeltas=["access", "revisit"],
+        columns=OBSERVATION_COLUMNS,
+    )
+
+
+def empty_observations() -> gpd.GeoDataFrame:
+    """
+    Creates an empty data frame of aggregated observations, with the types of
+    its columns.
+    """
+    return parse_observations('{"features": []}')
+
+
+def aggregate(observations: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
+    """
+    Aggregates the (possibly no) observations of satellites.
+    """
+    if observations.empty:
+        return empty_observations()
+    return aggregate_observations(observations)[OBSERVATION_COLUMNS]
+
+
 def collect_sized_observations(
     points: gpd.GeoDataFrame,
     satellites: List[Satellite],
     start: datetime,
     end: datetime,
     sample_size: Optional[SampleSizeOptions] = None,
-) -> Tuple[gpd.GeoDataFrame, Optional[pd.DataFrame]]:
+) -> SizedObservations:
     """
-    Collects and aggregates observations of points by all instruments of
-    satellites, sizing their ground samples (if requested): the observations
-    coarser than a maximum sample size (if any) are dropped before they are
-    aggregated.
+    Collects observations of points by all instruments of satellites, sizing
+    their ground samples (if requested): the observations coarser than a
+    maximum sample size (if any) are dropped.
 
     Args:
         points (geopandas.GeoDataFrame): The points.
@@ -89,10 +128,7 @@ def collect_sized_observations(
             samples, or `None`.
 
     Returns:
-        Tuple[geopandas.GeoDataFrame, Optional[pandas.DataFrame]]: The
-            aggregated observations, and the sample sizes of the observed
-            points (see `sample_sizes.summarize_point_sizes`; of all their
-            observations, before any are dropped), if sized.
+        SizedObservations: The observations, and the sample sizes of points.
     """
     observations = collect_observations(
         points, satellites, start, end, instrument_index=None
@@ -102,9 +138,7 @@ def collect_sized_observations(
         sized = size_observations(observations, satellites)
         sizes = summarize_point_sizes(sized, sample_size.max_sample_size)
         observations = drop_coarse(sized, sample_size.max_sample_size)
-    if observations.empty:
-        return empty_frame(OBSERVATION_COLUMNS), sizes
-    return aggregate_observations(observations)[OBSERVATION_COLUMNS], sizes
+    return SizedObservations(observations, sizes)
 
 
 @app.task
@@ -114,7 +148,8 @@ def collect_coverage_task(
     start: str,
     end: str,
     sample_size: Optional[dict] = None,
-) -> Union[dict, list]:
+    value: Optional[dict] = None,
+) -> list:
     """
     Task to collect and aggregate observations of a chunk of points.
 
@@ -125,26 +160,35 @@ def collect_coverage_task(
         end (str): ISO 8601 serialized end time.
         sample_size (Optional[dict]): JSON serialized `SampleSizeOptions`, or
             `None` not to size samples.
+        value (Optional[dict]): JSON serialized `ValueSettings` to measure
+            the value of members, or `None`.
 
     Returns:
-        Union[dict, list]: Tagged (`obs`) GeoJSON serialized aggregated
-            observations, and, if sized, tagged (`size`) JSON serialized
-            sample sizes of the observed points.
+        list: Tagged (`obs`) GeoJSON serialized aggregated observations, and,
+            if sized, tagged (`size`) JSON serialized sample sizes of the
+            observed points, and, if measured, tagged (`value`) totals with
+            every member and without each (see `value.total_coverage`).
     """
     options = (
         None if sample_size is None else SampleSizeOptions.model_validate(sample_size)
     )
+    targets = from_geojson(points)
+    period = (datetime.fromisoformat(start), datetime.fromisoformat(end))
     observations, sizes = collect_sized_observations(
-        from_geojson(points),
-        deserialize_members(satellites),
-        datetime.fromisoformat(start),
-        datetime.fromisoformat(end),
-        options,
+        targets, deserialize_members(satellites), *period, options
     )
-    result = tag("obs", to_geojson(observations))
-    if sizes is None:
-        return result
-    return [result, tag("size", sizes.to_json(orient="records"))]
+    results = [tag("obs", to_geojson(aggregate(observations)))]
+    if sizes is not None:
+        results.append(tag("size", sizes.to_json(orient="records")))
+    if value is not None:
+        settings = ValueSettings.model_validate(value)
+        results.append(
+            tag(
+                "value",
+                total_coverage(observations, targets, *period, settings, aggregate),
+            )
+        )
+    return results
 
 
 def compute_coverage(  # pylint: disable=too-many-arguments
@@ -253,6 +297,7 @@ def combine_coverage_task(
     sufficiency: Optional[dict] = None,
     sample_size: Optional[dict] = None,
     event_response: Optional[dict] = None,
+    value: Optional[dict] = None,
 ) -> str:
     """
     Task to combine the observations of chunks of points into coverage
@@ -274,6 +319,8 @@ def combine_coverage_task(
             `None` without sizes.
         event_response (Optional[dict]): JSON serialized
             `EventResponseOptions`, or `None` to skip event response.
+        value (Optional[dict]): JSON serialized `ValueSettings` of the totals
+            the parallel tasks give (tagged `value`), or `None` without them.
 
     Returns:
         str: JSON serialized `CoverageAnalysisResult`.
@@ -283,44 +330,39 @@ def combine_coverage_task(
         [row for data in untag(results, "size") for row in json.loads(data)],
         columns=POINT_COLUMNS,
     )
-    observations = concat(
-        from_geojson(
-            data,
-            datetimes=["start", "epoch", "end"],
-            timedeltas=["access", "revisit"],
-            columns=OBSERVATION_COLUMNS,
-        )
-        for data in untag(results, "obs")
-    )
-    return to_response_json(
-        CoverageAnalysisResult(
-            **compute_coverage(
-                observations,
-                from_geojson(points),
-                from_geojson(cells, columns=["cell_id", "geometry"]),
-                animation.epoch,
-                datetime.fromisoformat(end),
-                animation.members,
-                Weighting(weighting),
-                (
-                    None
-                    if sufficiency is None
-                    else SufficiencyOptions.model_validate(sufficiency)
-                ),
-                (
-                    None
-                    if sample_size is None
-                    else SampleSizeOptions.model_validate(sample_size)
-                ),
-                sizes,
-                (
-                    None
-                    if event_response is None
-                    else EventResponseOptions.model_validate(event_response)
-                ),
+    observations = concat(parse_observations(data) for data in untag(results, "obs"))
+    result = CoverageAnalysisResult(
+        **compute_coverage(
+            observations,
+            from_geojson(points),
+            from_geojson(cells, columns=["cell_id", "geometry"]),
+            animation.epoch,
+            datetime.fromisoformat(end),
+            animation.members,
+            Weighting(weighting),
+            (
+                None
+                if sufficiency is None
+                else SufficiencyOptions.model_validate(sufficiency)
             ),
-            tracks=animation.tracks,
-            colors=animation.colors,
-            tatc_version=animation.tatc_version,
-        )
+            (
+                None
+                if sample_size is None
+                else SampleSizeOptions.model_validate(sample_size)
+            ),
+            sizes,
+            (
+                None
+                if event_response is None
+                else EventResponseOptions.model_validate(event_response)
+            ),
+        ),
+        tracks=animation.tracks,
+        colors=animation.colors,
+        tatc_version=animation.tatc_version,
     )
+    if value is not None:
+        result.summary.member_value = summarize_member_value(
+            untag(results, "value"), ValueSettings.model_validate(value)
+        )
+    return to_response_json(result)

@@ -16,8 +16,9 @@ from ..analysis.schemas import (
     AnimatedResult,
     EventResponseOptions,
     PointsCellsAnalysisRequest,
+    ValuedMember,
 )
-from ..analysis.summary import LatencySummary
+from ..analysis.summary import LatencySummary, MemberKind
 from ..analysis.timeline import Timeline
 from ..analysis.tracks import OrbitTracks
 
@@ -142,6 +143,28 @@ class LatencyAnalysisRequest(PointsCellsAnalysisRequest):
                     + "."
                 )
         return self
+
+    def get_valued_members(self) -> List[ValuedMember]:
+        """
+        Gets the members of the design whose value to measure.
+
+        Returns:
+            List[ValuedMember]: The satellites (or constellations), ground
+                stations, and relays, none if not requested.
+        """
+        if self.member_value is None:
+            return []
+        return [
+            *super().get_valued_members(),
+            *(
+                ValuedMember(name=station.name, kind=MemberKind.ground_station)
+                for station in self.stations
+            ),
+            *(
+                ValuedMember(name=relay.name, kind=MemberKind.relay)
+                for relay in self.relays
+            ),
+        ]
 
     def get_crosslinks(self) -> Optional[Crosslinks]:
         """

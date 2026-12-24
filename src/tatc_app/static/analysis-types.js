@@ -7,7 +7,7 @@ import { usesRegion } from "./analysis.js";
 import { design } from "./design-state.js";
 import { formatDuration, formatValue, showResultsTable } from "./index.js";
 import { boxPolygon, getCellsSpec, getPointsSpec, getRegionMask } from "./region.js";
-import { renderCoverageSummary, renderLatencySummary, renderRegionSummary } from "./summary.js";
+import { memberValueMetrics, renderCoverageSummary, renderLatencySummary, renderRegionSummary } from "./summary.js";
 import { COVERAGE_TERMS, RESPONSE_TERMS } from "./terms.js";
 import { viewer } from "./viewer.js";
 
@@ -206,6 +206,45 @@ function writeEventResponse(eventResponse) {
   }
 }
 
+// Reads the options of the value of each member, or null if not measured.
+function readMemberValue() {
+  return $("#member-value-enabled").is(":checked")
+    ? { satellites: $("#member-value-satellites").val() }
+    : null;
+}
+
+// Sets the inputs of the value of each member from its options (none to turn it
+// off).
+function writeMemberValue(memberValue) {
+  $("#member-value-enabled").prop("checked", Boolean(memberValue));
+  $("#member-value-options").toggle(Boolean(memberValue));
+  $("#member-value-satellites").val((memberValue && memberValue.satellites) || "members");
+}
+
+// The CSV file of the value of each member of the design (none if not measured,
+// by the summary of results of a type): the metrics of the design, and those
+// without each member.
+function memberValueExtras(summary, type) {
+  const value = summary && summary.member_value;
+  if (!value) {
+    return [];
+  }
+  const metrics = memberValueMetrics(value, type);
+  const row = function(name, kind, satellites, values) {
+    return [name, kind, satellites].concat(_.map(metrics, function(m) { return values[m.key]; }));
+  };
+  return [{
+    label: "Member value CSV",
+    filename: type + "-member-value.csv",
+    columns: ["without", "kind", "satellites"].concat(_.map(metrics, function(m) {
+      return m.kind == "share" ? m.key : m.key + "_s";
+    })),
+    rows: [row("", "", null, value.design)].concat(_.map(value.members, function(m) {
+      return row(m.name, m.kind, m.satellites, m.without);
+    }))
+  }];
+}
+
 // Reads the options of coincident observations.
 function readCoincidence() {
   const minPlatforms = Number($("#coincidence-min").val());
@@ -372,7 +411,8 @@ function showCoverageData(analysis, onCompare) {
       (sufficiency ? " " + terms.revisitAxis + " runs from the end of one to the start of the next; times between samples run between their midpoints." : "") +
       responseNote(eventResponse, analysis.type),
     summary: result.summary ? function(container) { renderCoverageSummary(container, result.summary, terms); } : null,
-    onCompare: onCompare
+    onCompare: onCompare,
+    extras: memberValueExtras(result.summary, analysis.type)
   });
 }
 
@@ -399,13 +439,15 @@ export const ANALYSES = {
       return _.assign(base, readGrid(), {
         sufficiency: readSufficiency(),
         sample_size: readSampleSize(),
-        event_response: readEventResponse()
+        event_response: readEventResponse(),
+        member_value: readMemberValue()
       });
     },
     writeInputs: function(request) {
       writeSufficiency(request.sufficiency);
       writeSampleSize(request.sample_size);
       writeEventResponse(request.event_response);
+      writeMemberValue(request.member_value);
     },
     showData: showCoverageData
   },
@@ -421,7 +463,8 @@ export const ANALYSES = {
       return _.assign(base, readGrid(), {
         sufficiency: readSufficiency(),
         sample_size: readSampleSize(),
-        event_response: readEventResponse()
+        event_response: readEventResponse(),
+        member_value: readMemberValue()
       }, readCoincidence());
     },
     writeInputs: function(request) {
@@ -429,6 +472,7 @@ export const ANALYSES = {
       writeSufficiency(request.sufficiency);
       writeSampleSize(request.sample_size);
       writeEventResponse(request.event_response);
+      writeMemberValue(request.member_value);
     },
     showData: showCoverageData
   },
@@ -567,7 +611,8 @@ export const ANALYSES = {
         during_contact: $("#latency-contact").val(),
         onboard_processing: readAmount("#latency-onboard", "onboard processing time", 60, 0),
         processing: readAmount("#latency-processing", "ground processing time", 60, 0),
-        event_response: readEventResponse()
+        event_response: readEventResponse(),
+        member_value: readMemberValue()
       });
     },
     writeInputs: function(request) {
@@ -578,6 +623,7 @@ export const ANALYSES = {
       $("#latency-onboard").val(inputNumber((request.onboard_processing || 0) / 60));
       $("#latency-processing").val(inputNumber((request.processing || 0) / 60));
       writeEventResponse(request.event_response);
+      writeMemberValue(request.member_value);
     },
     showData: function(analysis, onCompare) {
       const result = analysis.result;
@@ -603,6 +649,7 @@ export const ANALYSES = {
             return [s.name, s.contacts, s.duration, s.mean_duration, s.mean_gap, s.longest_gap];
           })
         }] : []).concat(
+          memberValueExtras(result.summary, "latency"),
           timelineExtras(result.contacts, "Contacts CSV", "latency-contacts.csv", "ground_station"),
           timelineExtras(result.relay_contacts, "Relay contacts CSV", "latency-relay-contacts.csv", "relay_satellite"),
           timelineExtras(result.crosslinks, "Crosslinks CSV", "latency-crosslinks.csv", "crosslink_satellite")

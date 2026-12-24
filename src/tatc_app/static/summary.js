@@ -448,9 +448,12 @@ export function renderCoverageSummary(container, summary, terms) {
   if (summary.sample_size) {
     renderSampleSizeSummary(root, summary.sample_size);
   }
+  const type = terms === COVERAGE_TERMS.coincidence ? "coincidence" : "coverage";
   if (summary.event_response) {
-    renderResponseSummary(root, summary.event_response,
-      terms === COVERAGE_TERMS.coincidence ? RESPONSE_TERMS.coincidence : RESPONSE_TERMS.coverage);
+    renderResponseSummary(root, summary.event_response, RESPONSE_TERMS[type]);
+  }
+  if (summary.member_value) {
+    renderMemberValue(root, summary.member_value, type);
   }
   root.append($("<p>").addClass("small text-muted mb-0").text(weightingNote(summary)));
 }
@@ -655,6 +658,101 @@ function renderStationContacts(container, stations, title, column) {
   );
 }
 
+// The metrics of the value of members that results of a type give, by which
+// to compare a design with and without them: of each, its key in the results,
+// its label, and its kind (a share, of which more is better, or a duration, of
+// which less is). They are in the order to rank members by: any deadline first,
+// then shares before the mean times, which depend on them.
+export function memberValueMetrics(value, type) {
+  const terms = COVERAGE_TERMS[type] || COVERAGE_TERMS.coverage;
+  const response = _.isNumber(value.design.responded);
+  return _.filter([
+    { key: "within_deadline", label: "Events answered by the deadline", kind: "share", shown: _.isNumber(value.design.within_deadline) },
+    { key: "downlinked", label: "Region downlinked", kind: "share", shown: type == "latency" },
+    { key: "observed", label: terms.observed, kind: "share", shown: type != "latency" },
+    { key: "revisited", label: terms.revisited, kind: "share", shown: type != "latency" },
+    { key: "responded", label: "Events answered", kind: "share", shown: response },
+    { key: "response", label: "Mean response time", kind: "duration", shown: response },
+    { key: "latency", label: "Mean latency", kind: "duration", shown: type == "latency" },
+    { key: "revisit", label: terms.revisit, kind: "duration", shown: type != "latency" }
+  ], "shown");
+}
+
+const MEMBER_KINDS = {
+  satellite: "Satellite",
+  constellation: "Constellation",
+  ground_station: "Ground station",
+  relay: "Relay"
+};
+
+// Formats the change of a metric of the design without a member.
+function formatChange(metric, design, without) {
+  if (!_.isNumber(without)) {
+    return _.isNumber(design) ? "none left" : "–";
+  }
+  if (!_.isNumber(design)) {
+    return "–";
+  }
+  const change = without - design;
+  const sign = change > 0 ? "+" : "−";
+  if (metric.kind == "share") {
+    // (in percentage points, less than the precision shown being no change)
+    return Math.abs(change) < 5e-5 ? "0" : sign + formatValue(100 * Math.abs(change)) + " pts";
+  }
+  return Math.abs(change) < 0.5 ? "0" : sign + formatDuration(Math.abs(change));
+}
+
+// Renders a table of the value of each member of a design (`member_value` of a
+// summary of results of a type) in a container, from the largest loss: by the
+// first metric that any member changes, then the next.
+function renderMemberValue(container, value, type) {
+  const metrics = memberValueMetrics(value, type);
+  container.append(
+    $("<div>").addClass("summary-section-title").text("Value of each member"),
+    $("<div>").addClass("summary-section-note").text(
+      "How the results change without each member, one at a time, from the largest loss of the first column (then of the next). " +
+      "Members that can stand in for each other each show little value, although losing both may cost much. " +
+      "Mean times are of the points that still have a value, so they may improve as the region covered shrinks: read them with the shares."
+    )
+  );
+  // the loss of a metric without a member (all of it, if there is none left)
+  const loss = function(metric) {
+    return function(member) {
+      const without = member.without[metric.key];
+      const design = value.design[metric.key];
+      if (!_.isNumber(without)) {
+        return _.isNumber(design) ? Infinity : 0;
+      }
+      // (to about the precision shown)
+      return metric.kind == "share" ? _.round(design - without, 4) : _.round(without - design);
+    };
+  };
+  const members = _.orderBy(value.members, _.map(metrics, loss), _.map(metrics, _.constant("desc")));
+  const cells = function(texts) {
+    return _.map(texts, function(text) { return $("<td>").text(text); });
+  };
+  $("<div>").addClass("summary-stations summary-member-value").appendTo(container).append(
+    $("<table>").addClass("table table-sm small mb-0").append(
+      $("<thead>").append($("<tr>").append(_.map(["Without", "Kind"].concat(_.map(metrics, "label")), function(text) {
+        return $("<th>").text(text);
+      }))),
+      $("<tbody>").append(
+        $("<tr>").addClass("font-weight-bold").append(cells(["Whole design", ""].concat(_.map(metrics, function(m) {
+          const design = value.design[m.key];
+          return !_.isNumber(design) ? "–" : m.kind == "share" ? formatShare(design) : formatDuration(design);
+        })))),
+        _.map(members, function(member) {
+          const kind = MEMBER_KINDS[member.kind] +
+            (member.kind == "constellation" ? " of " + member.satellites : "");
+          return $("<tr>").append(cells([member.name, kind].concat(_.map(metrics, function(m) {
+            return formatChange(m, value.design[m.key], member.without[m.key]);
+          }))));
+        })
+      )
+    )
+  );
+}
+
 // Adds the tiles of how data reach the ground, of a latency summary with
 // relays or crosslinks.
 function appendRouteTiles(tiles, summary) {
@@ -711,6 +809,9 @@ export function renderLatencySummary(container, summary) {
   }
   if (summary.event_response) {
     renderResponseSummary(root, summary.event_response, RESPONSE_TERMS.latency);
+  }
+  if (summary.member_value) {
+    renderMemberValue(root, summary.member_value, "latency");
   }
   root.append($("<p>").addClass("small text-muted mb-0").text(weightingNote(summary)));
 }

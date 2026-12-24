@@ -54,6 +54,10 @@ MAX_ANALYSIS_DURATION = timedelta(days=_env_number("TATC_MAX_ANALYSIS_DAYS", 366
 # pairs grow with its square), and of its relay satellites
 MAX_LINKED_SATELLITES = int(_env_number("TATC_MAX_LINKED_SATELLITES", 100))
 
+# maximum number of members of a design (satellites or constellations, ground
+# stations, and relays) whose value an analysis measures
+MAX_VALUED_MEMBERS = int(_env_number("TATC_MAX_VALUED_MEMBERS", 100))
+
 # maximum number of analyses each user may have running at once (0 for no limit)
 MAX_ACTIVE_ANALYSES = int(_env_number("TATC_MAX_ACTIVE_ANALYSES", 3))
 
