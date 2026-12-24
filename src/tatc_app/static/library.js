@@ -231,6 +231,7 @@ const RUN_METRICS = {
       { label: "Mean latency", value: function(s) { return s.latency && s.latency.mean; }, kind: "duration" },
       { label: "Median latency", value: function(s) { return s.latency && s.latency.median; }, kind: "duration" },
       { label: "90th percentile latency", value: function(s) { return s.latency && s.latency.p90; }, kind: "duration" },
+      { label: "Ground stations", optional: true, value: function(s) { return s.stations && s.stations.length; }, kind: "count" },
       { label: "Contacts", value: function(s) { return s.contacts; }, kind: "count" },
       { label: "Mean contact duration", value: function(s) { return s.contact_duration; }, kind: "duration" },
       ...RESPONSE_METRICS,

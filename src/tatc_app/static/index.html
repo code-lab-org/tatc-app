@@ -394,6 +394,7 @@
                     <button type="button" class="btn btn-secondary btn-sm" id="station-add" title="Add"><i class="fas fa-plus"></i></button>
                     <button type="button" class="btn btn-secondary btn-sm" id="station-edit" title="Edit" disabled><i class="fas fa-edit"></i></button>
                     <button type="button" class="btn btn-secondary btn-sm" id="station-delete" title="Delete" disabled><i class="fas fa-minus"></i></button>
+                    <button type="button" class="btn btn-secondary btn-sm" id="station-catalog-open" title="Add stations of ground networks from the catalog" data-toggle="modal" data-target="#station-catalog-dialog"><i class="fas fa-book"></i></button>
                   </div>
                 </div>
               </div>
@@ -902,6 +903,64 @@
         <div class="modal-body" id="station-fields"></div>
         <div class="modal-footer">
           <button type="button" class="btn btn-primary" data-dismiss="modal">OK</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Ground station catalog -->
+  <div class="modal fade" id="station-catalog-dialog" tabindex="-1" role="dialog" aria-labelledby="station-catalog-dialog-title">
+    <div class="modal-dialog modal-lg" role="document">
+      <div class="modal-content dark-panel">
+        <div class="modal-header">
+          <h5 class="modal-title" id="station-catalog-dialog-title">Add Ground Stations from Catalog</h5>
+          <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+            <span aria-hidden="true">&times;</span>
+          </button>
+        </div>
+        <div class="modal-body">
+          <p class="small text-muted">Ground stations of NASA, NOAA, and commercial networks from the TAT-C system catalog, at the positions their operators publish.</p>
+          <div class="form-group row">
+            <label for="station-catalog-networks" class="col-sm-2 col-form-label">Network</label>
+            <div class="col-sm-10">
+              <select class="form-control" id="station-catalog-networks"></select>
+              <div class="small text-muted mt-1" id="station-catalog-details"></div>
+            </div>
+          </div>
+          <div class="form-group row">
+            <label for="station-catalog-groups" class="col-sm-2 col-form-label">Group</label>
+            <div class="col-sm-10">
+              <select class="form-control" id="station-catalog-groups"></select>
+              <div class="small text-muted mt-1" id="station-catalog-group"></div>
+            </div>
+          </div>
+          <div class="form-group row">
+            <div class="col-sm-2 col-form-label">
+              Stations
+              <button type="button" class="btn btn-link btn-sm p-0 d-block" id="station-catalog-all">Uncheck all</button>
+            </div>
+            <div class="col-sm-10">
+              <div class="form-control overflow-auto small h-auto" id="station-catalog-stations"></div>
+              <small class="form-text text-muted">Antennas at one site are listed separately in some networks: each contacts satellites on its own.</small>
+            </div>
+          </div>
+          <div class="form-group row">
+            <label for="station-catalog-elevation" class="col-sm-2 col-form-label">Min. elevation</label>
+            <div class="input-group col-sm-4">
+              <input type="number" min="0" max="90" step="any" class="form-control" id="station-catalog-elevation">
+              <div class="input-group-append"><span class="input-group-text">deg</span></div>
+            </div>
+            <small class="col-sm-6 form-text text-muted">Elevation above which stations contact a satellite: the catalog's value is an assumption, not a published mask.</small>
+          </div>
+          <div class="form-check mb-2">
+            <input type="checkbox" class="form-check-input" id="station-catalog-replace">
+            <label for="station-catalog-replace" class="form-check-label">Replace the design's stations</label>
+          </div>
+          <div class="small" id="station-catalog-status"></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-dismiss="modal">Close</button>
+          <button type="button" class="btn btn-primary" id="station-catalog-add" disabled>Add</button>
         </div>
       </div>
     </div>

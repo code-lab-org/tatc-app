@@ -35,7 +35,8 @@ tasks and visualized with animated results (CZML) in the GUI:
    animation; optionally clipped to a region, with the share of its area observed over the
    analysis period, its observations and revisit, and optionally coincident swaths: the areas
    two satellites observe in common within a time difference.
- * Data latency (`/analyze/latency`): latency to downlink observations at ground stations.
+ * Data latency (`/analyze/latency`): latency to downlink observations at ground stations,
+   and the contacts with each station.
  * Point access (`/analyze/overflight`): access windows of satellites to target points.
 
 Coverage, coincidence, and latency analyses optionally assess event response:
@@ -69,6 +70,11 @@ spacecraft outside of it, a query for that one object. Each query result,
 including "no data" for decayed objects, is cached for two hours. Spacecraft
 without GP elements keep their cataloged orbits, with a warning.
 
+`GET /catalog/networks` lists the ground station networks of the catalog (NASA's
+Near Earth Network, NOAA's stations, and those of commercial services), whose
+stations can be added to latency analyses. NASA's Space Network is left out, as
+its terminals receive data through relay satellites.
+
 Instruments of the TAT-C instrument catalog can also be added to any
 satellite or constellation: `GET /catalog/instruments` lists the instruments
 whose views TAT-C analyzes (not limb sounders, or radio occultation or GNSS
@@ -101,6 +107,7 @@ and response bodies.
 | `POST /generate/region` | Get the outline of a region (GeoJSON) to display it |
 | `POST /validate/space-system` | Validate a satellite or constellation and summarize its members |
 | `GET /catalog/systems`, `POST /catalog/systems/{system_id}/build` | List and build satellite systems of the TAT-C system catalog |
+| `GET /catalog/networks` | List ground station networks of the TAT-C system catalog, with their stations |
 | `GET /catalog/instruments`, `POST /catalog/instruments/{entry_id}/add` | List and add instruments of the TAT-C instrument catalog |
 | `GET /celestrak/search` | Search CelesTrak for orbital elements by name or catalog number |
 | `GET /cesium/token` | Get the Cesium access token of the GUI |

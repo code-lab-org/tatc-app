@@ -75,9 +75,10 @@ html, body { height: 100%; margin: 0; overflow: hidden; }
 .analysis-panel { display: none; }
 .analysis-panel.shown, .fill-list { display: contents; }
 .fill-list > :last-child { margin-bottom: 1rem; }
-/* minimum heights fit the buttons beside lists (three, or four for satellites) */
+/* minimum heights fit the buttons beside lists (three, or four for satellites and
+   ground stations) */
 .fill-list > .input-group { flex: 0 1 auto; min-height: 5.85rem; flex-wrap: nowrap; }
-#nav-design .fill-list > .input-group { min-height: 7.75rem; }
+#nav-design .fill-list > .input-group, .analysis-panel[data-analysis="latency"] .fill-list > .input-group { min-height: 7.75rem; }
 .fill-list .list-group.form-control { overflow-y: auto; }
 /* The display panel is as tall as its content, up to the space above the
    timeline: then the list of satellites and instruments scrolls. */
@@ -113,6 +114,7 @@ html, body { height: 100%; margin: 0; overflow: hidden; }
 .list-group.form-control { height: auto; min-height: 2.5em; }
 #catalog-instruments { max-height: 7em; }
 #catalog-members { max-height: 9em; }
+#station-catalog-stations { max-height: 14em; }
 /* the instrument color beside its default checkbox (satellite dialog) */
 .instrument-color { flex: none; width: 4.5rem; }
 #results-dialog .modal-body { max-height: 40em; }
@@ -251,6 +253,8 @@ input:invalid { background-color: #fcc; }
 .summary-tooltip-label { color: var(--summary-text-secondary); }
 .summary-data summary { font-size: 75%; color: var(--summary-text-secondary); cursor: pointer; }
 .summary-data table { max-width: 24rem; }
+/* the contacts of each ground station (summary.js) */
+.summary-stations { max-height: 18em; overflow-y: auto; margin-bottom: 8px; }
 /* the legend of comparison charts, and line keys of series (summary.js) */
 .summary-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 4px 0; font-size: 80%; color: var(--summary-text); }
 .summary-legend-item { display: inline-flex; align-items: center; gap: 6px; }

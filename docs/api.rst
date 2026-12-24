@@ -138,6 +138,8 @@ Data Latency
 
 .. autopydantic_model:: tatc_app.analysis.summary.LatencySummary
 
+.. autopydantic_model:: tatc_app.analysis.summary.StationContacts
+
 Point Access (Overflight)
 ^^^^^^^^^^^^^^^^^^^^^^^^^
 
@@ -201,6 +203,12 @@ System and Instrument Catalogs
 .. autopydantic_model:: tatc_app.system_catalog.systems.CatalogBuildResult
 
 .. autopydantic_model:: tatc_app.system_catalog.systems.CatalogMember
+
+.. autopydantic_model:: tatc_app.system_catalog.networks.CatalogGroundNetwork
+
+.. autopydantic_model:: tatc_app.system_catalog.networks.CatalogStationGroup
+
+.. autopydantic_model:: tatc_app.system_catalog.networks.CatalogStation
 
 .. autopydantic_model:: tatc_app.system_catalog.instruments.CatalogInstrumentEntry
 

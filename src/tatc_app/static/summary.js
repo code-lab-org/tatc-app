@@ -628,6 +628,33 @@ function renderSufficiencySummary(container, sufficiency) {
   }
 }
 
+// Renders a table of the contacts with each ground station (`stations` of a
+// latency summary) in a container, from the longest time in contact.
+function renderStationContacts(container, stations) {
+  container.append(
+    $("<div>").addClass("summary-section-title").text("Ground station contacts"),
+    $("<div>").addClass("summary-section-note").text(
+      "Time in contact adds up the contacts of every satellite, including those at once. Gaps are times without any contact: " +
+      "the longest includes from the start and to the end of the period, and the mean is of those between contacts."
+    )
+  );
+  const duration = function(seconds) {
+    return seconds === null || seconds === undefined ? "–" : formatDuration(seconds);
+  };
+  const header = ["Station", "Contacts", "Time in contact", "Mean duration", "Mean gap", "Longest gap"];
+  $("<div>").addClass("summary-stations").appendTo(container).append(
+    $("<table>").addClass("table table-sm small mb-0").append(
+      $("<thead>").append($("<tr>").append(_.map(header, function(text) { return $("<th>").text(text); }))),
+      $("<tbody>").append(_.map(_.orderBy(stations, "duration", "desc"), function(s) {
+        return $("<tr>").append(_.map([
+          s.name, s.contacts.toLocaleString(), duration(s.duration), duration(s.mean_duration),
+          duration(s.mean_gap), duration(s.longest_gap)
+        ], function(text) { return $("<td>").text(text); }));
+      }))
+    )
+  );
+}
+
 // Renders the summary of latency results in a container.
 export function renderLatencySummary(container, summary) {
   const root = $("<div>").addClass("summary").appendTo($(container).empty());
@@ -650,6 +677,9 @@ export function renderLatencySummary(container, summary) {
       histogramChart(summary.latency_histogram, "Mean latency",
         "Points with a downlinked observation", "Mean latency")
     );
+  }
+  if (summary.stations) {
+    renderStationContacts(root, summary.stations);
   }
   if (summary.event_response) {
     renderResponseSummary(root, summary.event_response, RESPONSE_TERMS.latency);

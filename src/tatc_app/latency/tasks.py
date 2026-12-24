@@ -20,7 +20,12 @@ from tatc.schemas import GroundStation, Satellite
 
 from ..analysis.response import compute_delivery_response, grid_response
 from ..analysis.schemas import EventResponseOptions
-from ..analysis.summary import Weighting, summarize_latency, summarize_response
+from ..analysis.summary import (
+    Weighting,
+    summarize_latency,
+    summarize_response,
+    summarize_stations,
+)
 from ..analysis.tasks import combine_animation, get_cell_targets, tag, untag
 from ..analysis.timeline import build_timeline
 from ..utils.serialization import (
@@ -165,6 +170,9 @@ def compute_latency(  # pylint: disable=too-many-arguments
     gridded = grid_latencies(reduced, cells)
     cell_targets = get_cell_targets(reduced, cells)
     summary = summarize_latency(reduced, contacts, weighting)
+    summary.stations = summarize_stations(
+        contacts, [station.name for station in stations], epoch, end
+    )
     if event_response is not None:
         deadline = event_response.deadline
         reduced = compute_delivery_response(latencies, reduced, epoch, end, deadline)

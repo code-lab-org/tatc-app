@@ -20,6 +20,7 @@ from .instruments import (
     get_instrument_entry,
     list_instrument_entries,
 )
+from .networks import CatalogGroundNetwork, list_ground_networks
 from .systems import (
     CatalogBuildRequest,
     CatalogBuildResult,
@@ -82,6 +83,19 @@ async def build_catalog_system(
         )
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
+
+
+@router.get("/networks", response_model=List[CatalogGroundNetwork])
+async def list_catalog_networks() -> List[CatalogGroundNetwork]:
+    """
+    Endpoint to list the ground station networks of the TAT-C system catalog,
+    with their stations (not those that receive data through relay
+    satellites).
+
+    Returns:
+        List[CatalogGroundNetwork]: The networks.
+    """
+    return await asyncio.to_thread(list_ground_networks)
 
 
 @router.get("/instruments", response_model=List[CatalogInstrumentEntry])
