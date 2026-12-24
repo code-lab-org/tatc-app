@@ -660,6 +660,83 @@ export function createRelay(name) {
   return relay;
 }
 
+// --- Design sweeps ---
+
+// Whether a sweep can vary a field: a single number or time of an object.
+function isSweepable(field, object) {
+  return Boolean(field.key) && !field.get && _.includes(["number", "integer", "duration", "time"], field.type) &&
+    (!field.showIf || field.showIf(object));
+}
+
+// Lists the parameters of a satellite or constellation that a sweep can vary:
+// {path (in the system), group (where it is), instrument (its name, if of one),
+// field}.
+export function sweepParameters(system) {
+  function list(group, prefix, fields, object, instrument) {
+    return _.map(_.filter(fields, function(field) { return isSweepable(field, object); }), function(field) {
+      return { path: prefix + field.key, group: group, instrument: instrument || null, field: field };
+    });
+  }
+  const orbit = system.orbit || {};
+  const platform = specOf(PLATFORM_SPECS, system.type);
+  return _.flatten([
+    list(platform.label, "", platform.fields, system),
+    list("Orbit", "orbit.", specOf(ORBIT_SPECS, orbit.type).fields, orbit),
+    _.flatten(_.map(system.instruments, function(instrument, i) {
+      const name = instrument.name || "Instrument " + i;
+      return list("Instrument: " + name, "instruments." + i + ".",
+        specOf(INSTRUMENT_SPECS, instrumentType(instrument)).fields, instrument, name);
+    })),
+    list("Spacecraft", "", SPACECRAFT_FIELDS, system)
+  ]);
+}
+
+// Formats values of a field, in its unit, as a list separated by commas.
+export function formatFieldValues(field, values) {
+  return _.map(_.reject(values, _.isNil), function(value) {
+    return toFormValue(field, value);
+  }).join(", ");
+}
+
+// Parses values of a field, in its unit, from a list separated by commas or
+// spaces, throwing an error if one is not valid.
+export function parseFieldValues(field, text) {
+  if (field.type == "time") {
+    return _.map(_.filter(String(text).split(/[\s,;]+/), Boolean), function(part) {
+      if (!/^([01]?\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(part)) {
+        throw new Error("Not a time: " + part);
+      }
+      return _.padStart(part.length <= 5 ? part + ":00" : part, 8, "0");
+    });
+  }
+  return _.map(parseNumbers(text), function(number) {
+    if (field.type == "integer" && !Number.isInteger(number)) {
+      throw new Error("Not a whole number: " + number);
+    }
+    return Number((number * (field.scale || 1)).toPrecision(12));
+  });
+}
+
+function costField(key, label, options) {
+  return _.assign({ key: key, label: label, type: "number", min: 0, step: "any", optional: true, placeholder: "0" }, options);
+}
+
+// The costs of a sweep (of the server's `SweepCosts`).
+export const SWEEP_COST_FIELDS = [
+  { key: "mission_years", label: "Mission", type: "number", unit: "years", min: 0, max: 100, step: "any", default: 5, help: "Years of operations from the first launch. Satellites with a shorter design life are replaced at its end" },
+  { key: "learning_rate", label: "Learning rate", type: "number", unit: "%", scale: 0.01, min: 1, max: 100, step: "any", optional: true, placeholder: "100", help: "Cost of a unit relative to the unit built when half as many were, such as 90%. Blank if every unit costs the same" },
+  costField("development", "Development", { help: "Once for each satellite or constellation that varies" }),
+  costField("development_per_kg", "Development / kg", { help: "For each kg of the dry mass of a spacecraft" }),
+  costField("first_unit", "First unit", { help: "Building the first spacecraft" }),
+  costField("first_unit_per_kg", "First unit / kg", { help: "For each kg of the dry mass of a spacecraft" }),
+  costField("per_launch", "Launch", { help: "Every orbit plane needs its own launch, or more by the limits below" }),
+  costField("launch_per_kg", "Launch / kg", { help: "For each kg launched, such as of a rideshare" }),
+  { key: "satellites_per_launch", label: "Satellites / launch", type: "integer", min: 1, optional: true, placeholder: "no limit", help: "Most satellites of a launch" },
+  { key: "mass_per_launch", label: "Mass / launch", type: "number", unit: "kg", min: 0, step: "any", optional: true, placeholder: "no limit", help: "Most mass of a launch" },
+  costField("operations_per_year", "Operations / year", { help: "For the whole mission" }),
+  costField("operations_per_satellite_year", "Per satellite / year", { help: "Operations of each satellite" })
+];
+
 // --- Values ---
 
 // Parses a duration (seconds, or an ISO 8601 duration such as "PT1H30M").

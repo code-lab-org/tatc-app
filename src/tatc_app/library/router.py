@@ -22,6 +22,7 @@ from ..latency.schemas import LatencyAnalysisRequest
 from ..overflight.schemas import OverflightAnalysisRequest
 from ..swaths.schemas import SwathAnalysisRequest
 from ..swaths.summary import RegionSummary
+from ..sweep.schemas import SweepRequest, SweepSummary
 from .database import library
 from .schemas import (
     AnalysisType,
@@ -46,6 +47,7 @@ REQUEST_MODELS = {
     AnalysisType.swaths: SwathAnalysisRequest,
     AnalysisType.latency: LatencyAnalysisRequest,
     AnalysisType.access: OverflightAnalysisRequest,
+    AnalysisType.sweep: SweepRequest,
 }
 
 # the summary schema of each type of analysis with a summary
@@ -54,6 +56,7 @@ SUMMARY_MODELS = {
     AnalysisType.coincidence: CoverageSummary,
     AnalysisType.latency: LatencySummary,
     AnalysisType.swaths: RegionSummary,
+    AnalysisType.sweep: SweepSummary,
 }
 
 # the types of analysis whose results have a summary only for some requests

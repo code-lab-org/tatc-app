@@ -62,6 +62,11 @@ MAX_FLOW_SAMPLES = int(_env_number("TATC_MAX_FLOW_SAMPLES", 3_000_000))
 # stations, and relays) whose value an analysis measures
 MAX_VALUED_MEMBERS = int(_env_number("TATC_MAX_VALUED_MEMBERS", 100))
 
+# maximum number of designs of a design sweep, and of the points analyzed over
+# all of them (designs times points)
+MAX_SWEEP_DESIGNS = int(_env_number("TATC_MAX_SWEEP_DESIGNS", 200))
+MAX_SWEEP_POINTS = int(_env_number("TATC_MAX_SWEEP_POINTS", 100_000))
+
 # maximum number of analyses each user may have running at once (0 for no limit)
 MAX_ACTIVE_ANALYSES = int(_env_number("TATC_MAX_ACTIVE_ANALYSES", 3))
 

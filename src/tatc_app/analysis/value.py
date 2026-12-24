@@ -133,6 +133,23 @@ def total_coverage(  # pylint: disable=too-many-arguments
     return results
 
 
+def combine_totals(parts: List[Totals]) -> ValueMetrics:
+    """
+    Combines the totals of chunks of points into the metrics of the region.
+
+    Args:
+        parts (List[Dict[str, List[float]]]): The totals of each chunk of points.
+
+    Returns:
+        ValueMetrics: The metrics.
+    """
+    metrics = {}
+    for name in parts[0] if parts else []:
+        total, weight = np.sum([part[name] for part in parts], axis=0)
+        metrics[name] = float(total / weight) if weight > 0 else None
+    return ValueMetrics(**metrics)
+
+
 def summarize_member_value(
     parts: List[List[Totals]], settings: ValueSettings
 ) -> MemberValueSummary:
@@ -149,11 +166,7 @@ def summarize_member_value(
     """
 
     def combine(index: int) -> ValueMetrics:
-        metrics = {}
-        for name in parts[0][index] if parts else []:
-            total, weight = np.sum([part[index][name] for part in parts], axis=0)
-            metrics[name] = float(total / weight) if weight > 0 else None
-        return ValueMetrics(**metrics)
+        return combine_totals([part[index] for part in parts])
 
     return MemberValueSummary(
         design=combine(0),

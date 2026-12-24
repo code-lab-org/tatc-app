@@ -21,13 +21,12 @@ from ..celery.quota import TaskSlot
 from ..celery.utils import enqueue, get_task_result
 from ..cesium.czml import animation_packets
 from ..utils.serialization import MSGPACK_RESPONSES
-from .schemas import AnalysisRequest, AnimatedResult, PointsCellsAnalysisRequest
+from .schemas import AnalysisRequest, PointsCellsAnalysisRequest
 from .summary import get_weighting
 from .tasks import collect_member_track_task
 from .value import ValueSettings
 
 ResultT = TypeVar("ResultT", bound=BaseModel)
-AnimatedT = TypeVar("AnimatedT", bound=AnimatedResult)
 ItemsT = TypeVar("ItemsT")
 
 # number of points analyzed by each parallel task
@@ -158,16 +157,16 @@ def get_analysis_result(
 def add_result_routes(  # pylint: disable=too-many-arguments
     router: APIRouter,
     path: str,
-    model: Type[AnimatedT],
+    model: Type[ResultT],
     label: str,
     logger: logging.Logger,
-    czml_description: str,
-    czml_packets: Optional[Callable[[AnimatedT], List[dict]]] = None,
+    czml_description: Optional[str] = None,
+    czml_packets: Optional[Callable[[ResultT], List[dict]]] = None,
 ) -> None:
     """
     Adds the endpoints that retrieve the results of a completed analysis
-    task, `GET /{path}/{task_id}`, and its animation as a CZML document,
-    `GET /{path}/{task_id}/czml`: its member satellites (see
+    task, `GET /{path}/{task_id}`, and (if it has one) its animation as a CZML
+    document, `GET /{path}/{task_id}/czml`: its member satellites (see
     `cesium.czml.animation_packets`), followed by any other packets of the
     result.
 
@@ -178,11 +177,13 @@ def add_result_routes(  # pylint: disable=too-many-arguments
     Args:
         router (fastapi.APIRouter): The router of the analysis.
         path (str): The path of the analysis (for example, `coverage`).
-        model (Type[AnimatedResult]): The result schema.
+        model (Type[pydantic.BaseModel]): The result schema (an `AnimatedResult`
+            if it has an animation).
         label (str): Human-readable analysis label (for example, "Coverage
             analysis"), which also names the endpoints and CZML document.
         logger (logging.Logger): Logger to write failures to.
-        czml_description (str): What the CZML document animates.
+        czml_description (Optional[str]): What the CZML document animates, or
+            `None` for results without an animation.
         czml_packets (Optional[Callable]): Builds the other CZML packets of a
             result, if any.
     """
@@ -208,6 +209,8 @@ def add_result_routes(  # pylint: disable=too-many-arguments
         response_model_exclude_none=True,
         responses=MSGPACK_RESPONSES,
     )
+    if czml_description is None:
+        return
     router.add_api_route(
         f"/{path}/{{task_id}}/czml",
         retrieve_czml,

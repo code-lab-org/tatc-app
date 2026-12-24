@@ -27,7 +27,7 @@ function actionButton(icon, label, onClick) {
 }
 
 // Shows a status message that fades after a while.
-function flashStatus(element, text) {
+export function flashStatus(element, text) {
   element.stop(true, true).text(text).show().delay(4000).fadeOut();
 }
 
@@ -208,6 +208,17 @@ function coverageRunMetrics(terms) {
 // value(summary), kind} (a share, duration, number, length in meters, or
 // count), and whether a row is `optional` (shown only if a run has a value).
 const RUN_METRICS = {
+  // (the best of the designs of a sweep, by each metric)
+  sweep: {
+    rows: [
+      { label: "Designs", value: function(s) { return s.designs.length; }, kind: "count" },
+      { label: "Largest region observed", value: function(s) { return bestDesign(s, "metrics.observed", _.max); }, kind: "share" },
+      { label: "Shortest mean revisit time", value: function(s) { return bestDesign(s, "metrics.revisit", _.min); }, kind: "duration" },
+      { label: "Shortest mean response time", optional: true, value: function(s) { return bestDesign(s, "metrics.response", _.min); }, kind: "duration" },
+      { label: "Lowest cost", optional: true, value: function(s) { return bestDesign(s, "size.cost.total", _.min); }, kind: "number" },
+      { label: "Points", value: function(s) { return s.points; }, kind: "count" }
+    ]
+  },
   coverage: coverageRunMetrics(COVERAGE_TERMS.coverage),
   coincidence: coverageRunMetrics(COVERAGE_TERMS.coincidence),
   // (swaths over a region)
@@ -244,6 +255,12 @@ const RUN_METRICS = {
     ]
   }
 };
+
+// Gets the best value (by `_.min` or `_.max`) of a metric of the designs of a
+// sweep, if any has one.
+function bestDesign(summary, path, best) {
+  return best(_.reject(_.map(summary.designs, path), _.isNil));
+}
 
 function formatMetric(value, kind, unit) {
   if (value === null || value === undefined) {
@@ -503,6 +520,10 @@ function renderRuns() {
     }
     _.forEach(group.runs, function(run) {
       const actions = $("<td>").addClass("library-actions");
+      // (a sweep's summary has all of its results)
+      if (type == "sweep") {
+        actions.append(actionButton("fas fa-table", "Show the designs of " + run.name, function() { showRun(run); }));
+      }
       actions.append(
         actionButton("fas fa-pen", "Rename " + run.name, function() { renameRun(run); }),
         actionButton("fas fa-folder", "Save " + run.name + " under another design", function() { moveRun(run, actions); }),
@@ -634,6 +655,13 @@ function deleteRun(run) {
     return;
   }
   sendJson("DELETE", "/runs/" + run.id).done(loadRuns).fail(showRunsError);
+}
+
+// Shows the results of a saved run whose summary has all of them.
+function showRun(run) {
+  $("#runs-dialog").one("hidden.bs.modal", function() {
+    ANALYSES[run.analysis].showData({ type: run.analysis, result: { summary: run.summary } }, openRunsDialog);
+  }).modal("hide");
 }
 
 // Runs a saved run again: loads its design, and analyzes its request as

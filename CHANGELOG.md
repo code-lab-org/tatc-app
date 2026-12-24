@@ -11,6 +11,16 @@ by `__version__` in `src/tatc_app/__init__.py`.
 
 ### Added
 
+- Design sweeps (`/analyze/sweep`, and Design Sweep on the Analysis tab): the
+  coverage of a region, and any event response, of every combination of values of
+  up to four parameters of a design, with the size of the spacecraft that vary
+  and, from the costs given, the cost of their development, production, launch,
+  and operations. The results compare the designs by two metrics, mark those that
+  no other beats, and set the design to one chosen. A saved sweep keeps all of its
+  designs.
+  - A sweep counts as one running analysis, of up to `TATC_MAX_SWEEP_DESIGNS`
+    designs (200 by default) and `TATC_MAX_SWEEP_POINTS` points over all designs
+    (100,000 by default). Update the server and workers together.
 - Spacecraft sizing of a design (`POST /size/spacecraft`, and Sizing on the
   Design tab): the propellant, launch mass, velocity budget, and orbit lifetime
   of each satellite, with its solar arrays and battery if assumed, and whether
