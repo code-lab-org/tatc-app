@@ -5,7 +5,7 @@
 import { chosenInstrumentColors, defaultInstrumentColor, design, notifyDesignChange, renderSatelliteList, selectedSatellite, validateItem, validateSystem } from "./design-state.js";
 import { formatError, formatNumber, latestRequests, uniqueName } from "./index.js";
 import { elementsToOmm } from "./omm.js";
-import { ATTITUDE_SPECS, changeAttitudeType, changeInstrumentType, changeType, createDefault, createInstrument, DATA_FIELDS, INSTRUMENT_SPECS, instrumentType, isSizedByElevation, ORBIT_SPECS, PLATFORM_SPECS, renderFields, specKeys, specOf } from "./schemas.js";
+import { ATTITUDE_SPECS, changeAttitudeType, changeInstrumentType, changeType, createDefault, createInstrument, DATA_FIELDS, INSTRUMENT_SPECS, instrumentType, isSizedByElevation, ORBIT_SPECS, PLATFORM_SPECS, renderFields, SPACECRAFT_FIELDS, specKeys, specOf } from "./schemas.js";
 
 // The satellite being edited (null when the dialog is closed): {item,
 // system, color, instrumentColors, instrument, revision}, with a copy of the
@@ -43,7 +43,8 @@ export function replaceEditedSystem(system, selectedInstrument) {
   formChanged();
 }
 
-export function openSatelliteDialog() {
+// (optionally at another tab than the general one, by the name of its element)
+export function openSatelliteDialog(tab) {
   const item = design.satellites[selectedSatellite];
   if (!item) {
     return;
@@ -59,7 +60,8 @@ export function openSatelliteDialog() {
   // the form (and JSON) are rendered first, so that leaving the JSON tab
   // (open when the dialog last closed) has no JSON to apply
   renderSatelliteForm();
-  $("#satellite-general-tab").tab("show");
+  // (as a click handler, it is passed an event)
+  $(_.isString(tab) ? tab : "#satellite-general-tab").tab("show");
   showValidation(item.validation);
   $("#satellite-dialog").modal("show");
 }
@@ -95,6 +97,7 @@ function renderSatelliteForm() {
   renderInstrumentForm();
   renderAttitudeForm();
   renderDataForm();
+  renderFields($("#spacecraft-fields"), SPACECRAFT_FIELDS, system, formChanged, 4);
   updateSatelliteJson();
   const known = ["type", "name", "orbit", "instruments", "attitude", "communications", "resources"].concat(specKeys(spec));
   const extra = _.difference(_.keys(system), known);
@@ -499,7 +502,7 @@ export function setupSatelliteDialog() {
   });
 
   // the form is split into tabs (general, orbit,
-  // instruments, attitude, and data): leaving
+  // instruments, attitude, data, and spacecraft): leaving
   // the JSON tab for any of them applies its changes, if valid
   $("#satellite-json-tab").on("show.bs.tab", updateSatelliteJson);
   $("#satellite-json-tab").on("hide.bs.tab", function(e) {

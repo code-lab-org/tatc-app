@@ -108,6 +108,9 @@
                 <button type="button" class="btn btn-outline-secondary btn-sm" id="designs-open" title="Save the design to your account, or open a saved design">
                   <i class="fas fa-folder-open"></i> Saved
                 </button>
+                <button type="button" class="btn btn-outline-secondary btn-sm" id="sizing-open" title="Size the spacecraft of the design: propellant, mass, power, and orbit lifetime" data-toggle="modal" data-target="#sizing-dialog">
+                  <i class="fas fa-weight-hanging"></i> Sizing
+                </button>
                 <button type="button" class="btn btn-outline-secondary btn-sm" id="design-export" title="Download the design as a JSON file">
                   <i class="fas fa-file-export"></i> Export
                 </button>
@@ -705,6 +708,33 @@
   </div>
 
   <!-- Satellite / constellation editor -->
+  <!-- (before the satellite dialog, which opens over it) -->
+  <div class="modal fade" id="sizing-dialog" tabindex="-1" role="dialog" aria-labelledby="sizing-title">
+    <div class="modal-dialog modal-xl" role="document">
+      <div class="modal-content dark-panel">
+        <div class="modal-header">
+          <h5 class="modal-title" id="sizing-title">Spacecraft Sizing</h5>
+          <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+            <span aria-hidden="true">&times;</span>
+          </button>
+        </div>
+        <div class="modal-body">
+          <p class="small text-muted">A first check that the design's spacecraft are feasible: the propellant to hold and leave their orbits, their mass and power, and how long their orbits last. Estimates for early studies, no better than their assumptions.</p>
+          <h6>Assumptions</h6>
+          <div id="sizing-fields"></div>
+          <h6 class="mt-2">For satellites without their own</h6>
+          <div id="sizing-default-fields"></div>
+          <div class="small text-danger" id="sizing-error" role="alert" style="display:none; white-space:pre-line"></div>
+          <div id="sizing-results"></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" id="sizing-csv" disabled><i class="fas fa-download"></i> CSV</button>
+          <button type="button" class="btn btn-primary" data-dismiss="modal">Close</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div class="modal fade" id="satellite-dialog" role="dialog" aria-labelledby="satellite-dialog-title" data-backdrop="static">
     <div class="modal-dialog modal-lg" role="document">
       <div class="modal-content dark-panel">
@@ -721,6 +751,7 @@
             <li class="nav-item"><a class="nav-link" id="satellite-instruments-tab" data-toggle="tab" href="#satellite-instruments" role="tab">Instruments</a></li>
             <li class="nav-item"><a class="nav-link" id="satellite-attitude-tab" data-toggle="tab" href="#satellite-attitude" role="tab">Attitude</a></li>
             <li class="nav-item"><a class="nav-link" id="satellite-data-tab" data-toggle="tab" href="#satellite-data" role="tab">Data</a></li>
+            <li class="nav-item"><a class="nav-link" id="satellite-spacecraft-tab" data-toggle="tab" href="#satellite-spacecraft" role="tab">Spacecraft</a></li>
             <li class="nav-item ml-auto"><a class="nav-link" id="satellite-json-tab" data-toggle="tab" href="#satellite-json" role="tab">JSON</a></li>
           </ul>
           <div class="tab-content">
@@ -805,6 +836,10 @@
             <div class="tab-pane fade" id="satellite-data" role="tabpanel">
               <p class="small text-muted">The data each satellite generates, stores, and sends to the ground, for latency analyses with data volumes. A constellation's satellites each have these.</p>
               <div id="data-fields"></div>
+            </div>
+            <div class="tab-pane fade" id="satellite-spacecraft" role="tabpanel">
+              <p class="small text-muted">What is known of the spacecraft, for the design's Sizing. A constellation's satellites each have these. The assumptions of Sizing can stand in for blank values.</p>
+              <div id="spacecraft-fields"></div>
             </div>
             <div class="tab-pane fade" id="satellite-json" role="tabpanel">
               <p class="small text-muted">The satellite or constellation in the schema of the TAT-C library (SI units). Use this editor for settings without a form, such as schedules of attitudes, general perturbations (GP) orbit options, and angle profiles.</p>

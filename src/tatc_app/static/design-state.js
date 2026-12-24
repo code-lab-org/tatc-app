@@ -20,7 +20,9 @@ export const design = {
   // {name, satellites, min_grazing_altitude, max_range, min_access_time}
   relays: [],
   // {latitude, longitude}
-  targets: []
+  targets: [],
+  // {start, assumptions}: how to size its spacecraft (see sizing.js)
+  sizing: {}
 };
 export let selectedSatellite = -1;
 
@@ -134,7 +136,8 @@ export function exportDesign() {
     }),
     stations: design.stations,
     relays: design.relays,
-    targets: design.targets
+    targets: design.targets,
+    sizing: design.sizing
   };
 }
 
@@ -177,6 +180,10 @@ export function importDesign(data) {
   }
   if (data && data.targets) {
     design.targets = data.targets;
+  }
+  if (data && data.satellites) {
+    // (none in a design saved before there was sizing)
+    design.sizing = _.isPlainObject(data.sizing) ? data.sizing : {};
   }
   selectedSatellite = design.satellites.length ? 0 : -1;
   renderSatelliteList();
@@ -295,6 +302,13 @@ export function renderSatelliteList() {
       openSatelliteDialog();
     }
   });
+}
+
+// Opens the dialog of a satellite of the design, at a tab.
+export function editSatellite(item, tab) {
+  selectedSatellite = design.satellites.indexOf(item);
+  renderSatelliteList();
+  openSatelliteDialog(tab);
 }
 
 // Adds satellites or constellations to the design (in one color: by default,

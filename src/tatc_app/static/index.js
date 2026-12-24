@@ -123,7 +123,7 @@ export function downloadFile(filename, content, type) {
   setTimeout(function() { URL.revokeObjectURL(url); }, 1000);
 }
 
-function toCsv(columns, rows) {
+export function toCsv(columns, rows) {
   function escape(value) {
     if (value === null || value === undefined) {
       return "";

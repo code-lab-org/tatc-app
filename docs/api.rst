@@ -257,6 +257,35 @@ Validation
 
 .. autopydantic_model:: tatc_app.validation.router.MemberSummary
 
+Spacecraft Sizing
+-----------------
+
+``POST /size/spacecraft`` sizes the spacecraft of each satellite (or each member
+of a constellation) with :func:`tatc.sizing.size_spacecraft`, from its
+``resources`` and those of its instruments, and the ``assumptions`` common to all
+(:class:`tatc.sizing.SpacecraftSizing`), which stand in for values its resources
+do not give. A spacecraft needs a dry mass (or the mass of its instruments, and
+their share of it), a design life, and a drag area (or a ballistic coefficient).
+
+With a specific impulse, a spacecraft has propulsion: its propellant holds its
+orbit against drag for its life, then lowers it to meet the rule of disposal
+(by default, reentry within 25 years). Without one, its orbit must last its life
+and still decay in time. The lifetime of an orbit is always that without
+propulsion. As it depends most on solar activity, results also give it as if
+activity stayed low or high.
+
+A spacecraft that cannot be sized has the values ``missing``, or the
+``problem``, in place of a ``size``. Design lives and time limits of disposal are
+at most 100 years, and histories of solar activity are not supported.
+
+.. autopydantic_model:: tatc_app.sizing.schemas.SizingRequest
+
+.. autopydantic_model:: tatc_app.sizing.schemas.SystemSize
+
+.. autopydantic_model:: tatc_app.sizing.schemas.SpacecraftSize
+
+.. autopydantic_model:: tatc_app.sizing.schemas.OrbitLifetime
+
 System and Instrument Catalogs
 ------------------------------
 
