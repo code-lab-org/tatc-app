@@ -235,7 +235,12 @@ def leave_out(
 
     def through(frame: gpd.GeoDataFrame) -> pd.Series:
         if member.kind == MemberKind.relay:
-            return frame["relay"] == member.name
+            # (latencies of no observations name no relays)
+            return (
+                frame["relay"] == member.name
+                if "relay" in frame
+                else pd.Series(False, index=frame.index)
+            )
         # (a relay may have a ground station of the same name)
         stations = frame["ground_station"] == member.name
         return stations & frame["relay"].isna() if "relay" in frame else stations
