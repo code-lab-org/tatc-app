@@ -166,6 +166,12 @@ generate them.
 
 .. autopydantic_model:: tatc_app.generation.schemas.TimeGenerator
 
+Regions may be countries, by their ISO 3166-1 alpha-3 codes. The countries (as
+``GET /generate/countries`` lists them) and their borders are those of Natural
+Earth's 1:110m map, which omits the smallest countries.
+
+.. autopydantic_model:: tatc_app.generation.schemas.Country
+
 The outline of a region (a polygon, known shape, or country) displays it.
 
 .. autopydantic_model:: tatc_app.generation.schemas.RegionOutlineRequest

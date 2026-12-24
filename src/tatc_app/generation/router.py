@@ -5,14 +5,21 @@ Router specifications for generation endpoints.
 """
 
 import json
+from typing import List
 
 from fastapi import APIRouter, HTTPException
 from geojson_pydantic import FeatureCollection
 from shapely.geometry import mapping
 
 from ..utils.serialization import MSGPACK_RESPONSES
-from .masks import resolve_mask
-from .schemas import CellGenerator, PointGenerator, RegionOutlineRequest, mask_spec
+from .masks import list_countries, resolve_mask
+from .schemas import (
+    CellGenerator,
+    Country,
+    PointGenerator,
+    RegionOutlineRequest,
+    mask_spec,
+)
 from .utils import generate_cells_geojson, generate_points_geojson
 
 router = APIRouter()
@@ -54,6 +61,19 @@ def generate_cells(generator: CellGenerator):
         FeatureCollection: generated cells
     """
     return json.loads(generate_cells_geojson(generator))
+
+
+@router.get("/countries", response_model=List[Country])
+def get_countries():
+    """
+    Endpoint to list the countries available as regions (as the masks of
+    points, cells, and swaths), by their ISO 3166-1 alpha-3 codes: those of
+    Natural Earth's 1:110m map, which omits the smallest.
+
+    Returns:
+        List[Country]: The countries, in order of name.
+    """
+    return [Country(**country._asdict()) for country in list_countries()]
 
 
 # the tolerance (degrees) to simplify outlines, and the longest segment

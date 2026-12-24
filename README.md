@@ -16,10 +16,11 @@ The TAT-C web application contains four major components:
 The web application is configured to support the RabbitMQ Broker and Redis Backend.
 
 The application requires TAT-C version 3.12 and accepts all of its space-domain
-platforms: satellites and Walker, train, MOG, and streets-of-coverage (SOC)
-constellations, with every orbit type (including two line elements and repeat
-ground track orbits), instrument type (simple, pointed, and conical), and
-attitude. It supports the following analyses, each split into parallel worker
+platforms: satellites and Walker, train, common-ground-track, MOG, and
+streets-of-coverage (SOC) constellations, with every orbit type (including two
+line elements, and repeat ground track and precessing orbits), instrument type
+(simple, pointed, and conical), and attitude (fixed angles, pointing at targets
+or the sun glint, and schedules of them). It supports the following analyses, each split into parallel worker
 tasks and visualized with animated results (CZML) in the GUI:
  * Coverage and revisit (`/analyze/coverage`): observations of a grid of points and cells,
    optionally with their sampling sufficiency: the error of estimating the mean of a field
@@ -104,6 +105,7 @@ and response bodies.
 | `GET /tasks/{group_id}/progress` | Get the progress of a group of parallel tasks |
 | `POST /tasks/{task_id}/revoke` | Cancel a task (and, with `group_id`, its group of parallel tasks) |
 | `POST /generate/points`, `POST /generate/cells` | Generate points or cells (GeoJSON) |
+| `GET /generate/countries` | List the countries available as regions |
 | `POST /generate/region` | Get the outline of a region (GeoJSON) to display it |
 | `POST /validate/space-system` | Validate a satellite or constellation and summarize its members |
 | `GET /catalog/systems`, `POST /catalog/systems/{system_id}/build` | List and build satellite systems of the TAT-C system catalog |

@@ -9,7 +9,7 @@ import io
 from enum import Enum
 from functools import lru_cache
 from importlib import resources
-from typing import FrozenSet, Optional, Union
+from typing import FrozenSet, NamedTuple, Optional, Tuple, Union
 
 import geopandas as gpd
 from shapely import union_all
@@ -58,6 +58,32 @@ def country_codes() -> FrozenSet[str]:
     # (e.g. France, Norway) have a placeholder `-99` in `ISO_A3` due to a
     # long-standing Natural Earth data issue.
     return frozenset(_load_countries().ISO_A3_EH) - {"-99"}
+
+
+class CountryRegion(NamedTuple):
+    """
+    A country available as a mask.
+    """
+
+    code: str
+    name: str
+    area: float
+
+
+@lru_cache(maxsize=None)
+def list_countries() -> Tuple[CountryRegion, ...]:
+    """
+    Lists the countries available as masks, with their ISO 3166-1 alpha-3
+    codes, names, and areas (square meters), in order of name.
+    """
+    world = _load_countries()
+    world = world[world.ISO_A3_EH.isin(country_codes())]
+    # an equal-area projection
+    areas = world.to_crs("EPSG:6933").area
+    # `NAME` is the common name but, if long, abbreviated ("Dem. Rep. Congo")
+    names = world.NAME.where(~world.NAME.str.contains(".", regex=False), world.ADMIN)
+    countries = map(CountryRegion, world.ISO_A3_EH, names, areas)
+    return tuple(sorted(countries, key=lambda country: country.name.casefold()))
 
 
 def load_country_mask(iso_3166_1_alpha3: str) -> Union[Polygon, MultiPolygon]:

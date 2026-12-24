@@ -11,6 +11,20 @@ by `__version__` in `src/tatc_app/__init__.py`.
 
 ### Added
 
+- Forms for more of TAT-C's designs of satellites and constellations:
+  - Precessing orbits, whose local time of day drifts through the day over a
+    period.
+  - Common-ground-track constellations, whose satellites trail an orbit along its
+    ground track by a list of delays (also new in requests).
+  - Walker constellations whose satellites do not divide evenly among planes: fill
+    each plane in turn (as before), or spread them over every plane.
+  - Streets-of-coverage constellations sized by a minimum elevation angle.
+  - Attitudes: fixed angles, pointing at targets, or following the sun glint, on a
+    new tab of the satellite dialog. (Schedules of attitudes and angle profiles
+    are edited in the JSON tab.)
+- Every country of the bundled map is listed as a region (`GET
+  /generate/countries`), and a region with no points at the distance of its grid
+  says so.
 - Saved runs keep the version of TAT-C that gave their results
   (`tatc_version`, also of analysis results), and comparing runs warns if
   their versions differ or were not recorded (as for runs saved before).
@@ -61,6 +75,8 @@ by `__version__` in `src/tatc_app/__init__.py`.
 
 ### Fixed
 
+- Regions that reach the South Pole, such as the globe, no longer stop the map
+  from rendering.
 - The database of saved designs and runs opens again after an earlier release
   of the server has opened it.
 - Regions across the antimeridian: a longitude minimum greater than the maximum

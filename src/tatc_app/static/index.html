@@ -206,12 +206,14 @@
                 <label for="region-type" class="col-sm-3 col-form-label">Region</label>
                 <div class="input-group col-sm-6">
                   <select class="form-control" id="region-type">
-                    <option value="conus">Contiguous United States</option>
-                    <option value="USA">United States of America</option>
                     <option value="global">Global</option>
                     <option value="latitude" selected>By Latitude</option>
                     <option value="latlon">By Latitude/Longitude</option>
                     <option value="custom">Custom</option>
+                    <option value="conus">Contiguous United States</option>
+                    <optgroup label="Countries" id="region-countries">
+                      <option value="USA">United States of America</option>
+                    </optgroup>
                   </select>
                   <div class="input-group-append">
                     <button type="button" class="btn btn-secondary" id="region-edit" title="Edit region and grid" data-toggle="modal" data-target="#region-dialog">
@@ -600,6 +602,7 @@
             <li class="nav-item"><a class="nav-link active" id="satellite-general-tab" data-toggle="tab" href="#satellite-general" role="tab">General</a></li>
             <li class="nav-item"><a class="nav-link" id="satellite-orbit-tab" data-toggle="tab" href="#satellite-orbit" role="tab">Orbit</a></li>
             <li class="nav-item"><a class="nav-link" id="satellite-instruments-tab" data-toggle="tab" href="#satellite-instruments" role="tab">Instruments</a></li>
+            <li class="nav-item"><a class="nav-link" id="satellite-attitude-tab" data-toggle="tab" href="#satellite-attitude" role="tab">Attitude</a></li>
             <li class="nav-item ml-auto"><a class="nav-link" id="satellite-json-tab" data-toggle="tab" href="#satellite-json" role="tab">JSON</a></li>
           </ul>
           <div class="tab-content">
@@ -665,8 +668,24 @@
               </div>
               <div id="instrument-fields"></div>
             </div>
+            <div class="tab-pane fade" id="satellite-attitude" role="tabpanel">
+              <div class="form-group row">
+                <label for="attitude-type" class="col-sm-2 col-form-label">Type</label>
+                <div class="col-sm-10">
+                  <select class="form-control" id="attitude-type">
+                    <option value="">None (body aligned with nadir)</option>
+                  </select>
+                </div>
+              </div>
+              <p class="small text-muted">Rotates the views of pointed and conical instruments. Simple instruments are not affected, as their field of regard is measured from nadir. Satellites of a constellation share the attitude.</p>
+              <div id="attitude-fields"></div>
+              <div class="mb-2" id="attitude-targets">
+                <button type="button" class="btn btn-secondary btn-sm" id="attitude-design-targets" title="Replace the targets with the target points of Point Access analyses">Use the design's target points</button>
+              </div>
+              <p class="small text-muted mb-0" id="attitude-extra"></p>
+            </div>
             <div class="tab-pane fade" id="satellite-json" role="tabpanel">
-              <p class="small text-muted">The satellite or constellation in the schema of the TAT-C library (SI units). Use this editor for settings without a form, such as attitudes, general perturbations (GP) orbit options, and angle profiles.</p>
+              <p class="small text-muted">The satellite or constellation in the schema of the TAT-C library (SI units). Use this editor for settings without a form, such as schedules of attitudes, general perturbations (GP) orbit options, and angle profiles.</p>
               <textarea class="form-control mono" rows="18" id="satellite-json-text" spellcheck="false"></textarea>
               <button type="button" class="btn btn-secondary btn-sm mt-1" id="satellite-json-apply">Apply JSON</button>
             </div>
@@ -861,7 +880,7 @@
             <div class="form-group row">
               <label for="point-distance" class="col-sm-3 col-form-label">Distance</label>
               <div class="input-group col-sm-9">
-                <input type="number" min="100" value="1000" step="any" class="form-control" id="point-distance">
+                <input type="number" min="1" value="1000" step="any" class="form-control" id="point-distance">
                 <div class="input-group-append"><span class="input-group-text">km</span></div>
               </div>
             </div>
@@ -869,7 +888,7 @@
             <div class="form-group row">
               <label for="cell-distance" class="col-sm-3 col-form-label">Distance</label>
               <div class="input-group col-sm-5">
-                <input type="number" min="100" value="2500" step="any" class="form-control" id="cell-distance">
+                <input type="number" min="1" value="2500" step="any" class="form-control" id="cell-distance">
                 <div class="input-group-append"><span class="input-group-text">km</span></div>
               </div>
               <label for="cell-strips" class="col-sm-2 col-form-label">Strips</label>

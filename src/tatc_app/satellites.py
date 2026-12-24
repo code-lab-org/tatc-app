@@ -4,10 +4,11 @@ constellations).
 
 The accepted platform types mirror the space objects of the `tatc` library
 (`tatc.schemas.AllSpaceObjects`): `Satellite`, `WalkerConstellation`,
-`TrainConstellation`, `MOGConstellation`, and `SOCConstellation`, each of
-which accepts every orbit type of `tatc.schemas.AllOrbits` (including two
-line elements, `{"type": "tle", "tle": [line1, line2]}`), instrument type of
-`tatc.schemas.AllInstruments` other than sounders (limb sounders, and radio
+`TrainConstellation`, `CommonGroundTrackConstellation`, `MOGConstellation`,
+and `SOCConstellation`. Each accepts every orbit type of
+`tatc.schemas.AllOrbits` (including two line elements, `{"type": "tle",
+"tle": [line1, line2]}`), except the last two, whose orbits are circular, and
+every instrument type of `tatc.schemas.AllInstruments` other than sounders (limb sounders, and radio
 occultation and GNSS reflectometry receivers, which have no view of targets to
 analyze), and attitude, subject to the library's own validation. A request
 without a `type` is treated as a `Satellite`.
@@ -19,6 +20,7 @@ from typing import Annotated, Any, Iterable, List, Union
 
 from pydantic import AfterValidator, Discriminator, Tag
 from tatc.schemas import (
+    CommonGroundTrackConstellation,
     LimbSounder,
     MOGConstellation,
     OccultationReceiver,
@@ -43,6 +45,7 @@ SpaceSystem = Union[
     Satellite,
     WalkerConstellation,
     TrainConstellation,
+    CommonGroundTrackConstellation,
     MOGConstellation,
     SOCConstellation,
 ]
@@ -74,6 +77,7 @@ SpaceSystemInput = Annotated[
         Annotated[Satellite, Tag("satellite")],
         Annotated[WalkerConstellation, Tag("walker")],
         Annotated[TrainConstellation, Tag("train")],
+        Annotated[CommonGroundTrackConstellation, Tag("common_ground_track")],
         Annotated[MOGConstellation, Tag("mog")],
         Annotated[SOCConstellation, Tag("soc")],
     ],
