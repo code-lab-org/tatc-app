@@ -165,7 +165,26 @@ Data are ready to send after ``onboard_processing``, and available after
 ``processing`` on the ground, which counts toward the latency and the event
 response (but not the ``downlinked`` time of the observation timeline).
 
+With a ``data_flow``, latency follows from the volume of data rather than from
+the timing of contacts alone. Each satellite generates data at the rate of its
+``communications`` (or that of its instruments), stores them up to the
+``storage`` of its ``resources``, and sends the oldest first, at the rate of its
+transmitters (or the ``downlink_rate`` of its ``resources``). A link takes an
+antenna of a ground station or relay, if these have ``communications`` (their
+antennas are not limited otherwise), and satellites in contact with a station
+whose antennas are all taken wait. Data generated while the storage is full are
+lost, so an observation of them is never downlinked. Transmitters and receivers
+must share a band.
+
+Links are scheduled on a grid of time ``step``, which is the accuracy of times.
+Data stored before a contact are sent from its start, whereas by timing alone
+they are downlinked at its middle, so ample rates may give a slightly shorter
+latency. A data flow cannot be combined with ``crosslinks`` between satellites,
+nor with downlinks at the ``next`` contact.
+
 .. autopydantic_model:: tatc_app.latency.schemas.LatencyAnalysisRequest
+
+.. autopydantic_model:: tatc_app.latency.schemas.DataFlowOptions
 
 .. autopydantic_model:: tatc_app.latency.schemas.LatencyAnalysisResult
 
@@ -174,6 +193,14 @@ response (but not the ``downlinked`` time of the observation timeline).
 .. autopydantic_model:: tatc_app.analysis.summary.StationContacts
 
 .. autopydantic_model:: tatc_app.analysis.summary.DeliveryRoutes
+
+.. autopydantic_model:: tatc_app.analysis.summary.DataFlowSummary
+
+.. autopydantic_model:: tatc_app.analysis.summary.SatelliteDataFlow
+
+.. autopydantic_model:: tatc_app.analysis.summary.ReceiverDataFlow
+
+.. autopydantic_model:: tatc_app.analysis.summary.VolumeCurve
 
 Point Access (Overflight)
 ^^^^^^^^^^^^^^^^^^^^^^^^^

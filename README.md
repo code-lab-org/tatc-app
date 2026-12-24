@@ -39,6 +39,8 @@ tasks and visualized with animated results (CZML) in the GUI:
  * Data latency (`/analyze/latency`): latency to downlink observations at ground stations,
    directly or through relay satellites and crosslinks between satellites, with any time to
    process data onboard and on the ground, and the contacts with each station and relay.
+   Optionally from the volumes of data satellites generate, store, and send at the rates of
+   their links, as they wait for free antennas and lose data while their storage is full.
  * Point access (`/analyze/overflight`): access windows of satellites to target points.
 
 Coverage, coincidence, and latency analyses optionally assess event response:
@@ -67,7 +69,7 @@ or constellation and summarizes its members.
 Satellites of past and present programs can be loaded from the TAT-C system
 catalog (`tatc.catalog`): `GET /catalog/systems` lists its satellite systems,
 and `POST /catalog/systems/{system_id}/build` builds the selected spacecraft
-with their cataloged instruments. The catalog's orbits are idealized (orbit
+with their cataloged instruments, storage, and transmitters. The catalog's orbits are idealized (orbit
 planes, repeat ground tracks, and geostationary slots), so each spacecraft's
 orbit is replaced by its current general perturbations (GP) elements from
 CelesTrak, which coordinates satellites across systems. Elements come from
@@ -221,6 +223,9 @@ deployment stays responsive. Set these limits for the server:
  * `TATC_MAX_LINKED_SATELLITES`: maximum number of satellites of a latency
    analysis with crosslinks, whose pairs grow with its square, and of its
    relay satellites (default: `100` each)
+ * `TATC_MAX_FLOW_SAMPLES`: maximum number of time steps of a latency
+   analysis with data volumes, over all of its satellites (default:
+   `3000000`)
  * `TATC_MAX_VALUED_MEMBERS`: maximum number of members of a design
    (satellites or constellations, ground stations, and relays) whose value an
    analysis measures (default: `100`)

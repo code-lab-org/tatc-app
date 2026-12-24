@@ -7,7 +7,7 @@
 import { ANALYSES } from "./analysis-types.js";
 import { analysisResult, getAnalysisType, setAnalysisInputs, startAnalysis } from "./analysis.js";
 import { design, exportDesign, importDesign } from "./design-state.js";
-import { durationUnit, formatDuration, formatError, formatKilometers, formatShare, formatValue, sendJson } from "./index.js";
+import { durationUnit, formatDuration, formatError, formatKilometers, formatShare, formatValue, formatVolume, sendJson } from "./index.js";
 import { comparisonChart } from "./summary.js";
 import { COVERAGE_TERMS } from "./terms.js";
 
@@ -236,6 +236,8 @@ const RUN_METRICS = {
       { label: "Relays", optional: true, value: function(s) { return s.relays && s.relays.length; }, kind: "count" },
       { label: "Downlinked through relays", optional: true, value: function(s) { return s.routes && s.routes.relayed; }, kind: "share" },
       { label: "Downlinked through crosslinks", optional: true, value: function(s) { return s.routes && s.routes.crosslinked; }, kind: "share" },
+      { label: "Data delivered", optional: true, value: function(s) { return s.data_flow && s.data_flow.delivered; }, kind: "volume" },
+      { label: "Data lost", optional: true, value: function(s) { return s.data_flow && s.data_flow.lost; }, kind: "volume" },
       { label: "Mean contact duration", value: function(s) { return s.contact_duration; }, kind: "duration" },
       ...RESPONSE_METRICS,
       { label: "Points", value: function(s) { return s.points; }, kind: "count" }
@@ -258,6 +260,9 @@ function formatMetric(value, kind, unit) {
   }
   if (kind == "length") {
     return formatKilometers(value);
+  }
+  if (kind == "volume") {
+    return formatVolume(value);
   }
   return Number(value).toLocaleString();
 }

@@ -5,7 +5,7 @@
 import { chosenInstrumentColors, defaultInstrumentColor, design, notifyDesignChange, renderSatelliteList, selectedSatellite, validateItem, validateSystem } from "./design-state.js";
 import { formatError, formatNumber, latestRequests, uniqueName } from "./index.js";
 import { elementsToOmm } from "./omm.js";
-import { ATTITUDE_SPECS, changeAttitudeType, changeInstrumentType, changeType, createDefault, createInstrument, INSTRUMENT_SPECS, instrumentType, isSizedByElevation, ORBIT_SPECS, PLATFORM_SPECS, renderFields, specKeys, specOf } from "./schemas.js";
+import { ATTITUDE_SPECS, changeAttitudeType, changeInstrumentType, changeType, createDefault, createInstrument, DATA_FIELDS, INSTRUMENT_SPECS, instrumentType, isSizedByElevation, ORBIT_SPECS, PLATFORM_SPECS, renderFields, specKeys, specOf } from "./schemas.js";
 
 // The satellite being edited (null when the dialog is closed): {item,
 // system, color, instrumentColors, instrument, revision}, with a copy of the
@@ -94,8 +94,9 @@ function renderSatelliteForm() {
   renderOrbitForm();
   renderInstrumentForm();
   renderAttitudeForm();
+  renderDataForm();
   updateSatelliteJson();
-  const known = ["type", "name", "orbit", "instruments", "attitude"].concat(specKeys(spec));
+  const known = ["type", "name", "orbit", "instruments", "attitude", "communications", "resources"].concat(specKeys(spec));
   const extra = _.difference(_.keys(system), known);
   $("#satellite-extra").text(extra.length ? "Also set in JSON: " + extra.join(", ") + "." : "");
 }
@@ -182,6 +183,16 @@ function renderAttitudeForm() {
     ? _.filter(_.difference(_.keys(attitude), ["type"].concat(specKeys(spec))), function(key) { return attitude[key] !== null; })
     : [];
   $("#attitude-extra").text(extra.length ? "Also set in JSON: " + extra.join(", ") + " (profiles override the angles above)." : "");
+}
+
+function renderDataForm() {
+  renderFields($("#data-fields"), DATA_FIELDS, satelliteEditor.system, function(key) {
+    formChanged();
+    if (key == "communications.transmitters") {
+      // (the band of a link shows with its rate)
+      renderDataForm();
+    }
+  }, 4);
 }
 
 // Points the edited satellite at the target points of the design.
@@ -488,7 +499,7 @@ export function setupSatelliteDialog() {
   });
 
   // the form is split into tabs (general, orbit,
-  // instruments, and attitude): leaving
+  // instruments, attitude, and data): leaving
   // the JSON tab for any of them applies its changes, if valid
   $("#satellite-json-tab").on("show.bs.tab", updateSatelliteJson);
   $("#satellite-json-tab").on("hide.bs.tab", function(e) {

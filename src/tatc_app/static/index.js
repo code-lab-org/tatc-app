@@ -308,6 +308,15 @@ export function formatShare(share) {
   return formatValue(100 * share) + "%";
 }
 
+// Formats a volume of data (bits) in bytes, by a unit that suits it (or a
+// given maximum).
+export function formatVolume(bits, max) {
+  const units = ["B", "kB", "MB", "GB", "TB", "PB"];
+  const size = Math.abs(max === undefined ? bits : max) / 8;
+  const power = size >= 1 ? Math.min(Math.floor(Math.log10(size) / 3 + 1e-9), units.length - 1) : 0;
+  return formatValue(bits / 8 / Math.pow(1000, power)) + " " + units[power];
+}
+
 // Formats a length (meters) in kilometers.
 export function formatKilometers(meters) {
   return formatValue(meters / 1000) + " km";

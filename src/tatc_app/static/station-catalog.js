@@ -99,7 +99,10 @@ function addCheckedStations() {
   const stations = _.map(_.filter(network.stations, function(station) {
     return _.includes(ids, station.id);
   }), function(station) {
-    return _.assign(_.pick(station, ["name", "latitude", "longitude", "elevation"]), {
+    return _.assign(_.pick(station, ["name", "latitude", "longitude", "elevation"]), station.communications ? {
+      // (its antennas and receivers, for analyses of data volumes)
+      communications: station.communications
+    } : {}, {
       min_elevation_angle: elevation,
       min_access_time: 0
     });

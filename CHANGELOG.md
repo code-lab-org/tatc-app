@@ -11,6 +11,19 @@ by `__version__` in `src/tatc_app/__init__.py`.
 
 ### Added
 
+- Data volumes of latency analyses (`dataFlow` of their requests): latency given
+  the data that satellites generate and store, the rates of their links, and the
+  antennas of ground stations and relays, rather than the timing of contacts
+  alone. Results give the data generated, delivered, lost, and stored by each
+  satellite and over time, the data through each station and relay and how busy
+  its antennas are, and the links taken, which the map animates. The value of
+  each member includes the data delivered.
+  - A new tab of the satellite dialog sets the data rate, storage, and downlink
+    rate of satellites, and stations and relays have a number of antennas.
+  - Satellites, ground stations, and relays loaded from the TAT-C system catalog
+    have their cataloged storage, transmitters, and antennas, if published.
+  - An analysis has up to `TATC_MAX_FLOW_SAMPLES` time steps over all satellites
+    (3 million by default).
 - Value of each member of a design, of coverage, coincidence, and latency
   analyses (`memberValue` of their requests): how the share of the region
   observed (or downlinked), the mean revisit (or latency), and any event

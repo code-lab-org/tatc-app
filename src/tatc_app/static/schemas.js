@@ -12,11 +12,13 @@
 //   min, max, step: input constraints (form units)
 //   default:  default value (SI units), or a function returning it
 //   optional: if true, a blank input removes the property (library default)
+//   placeholder: text of a blank optional input (default "(default)")
 //   options:  for selects, a list of {value, label} (values may be any JSON)
 //   showIf:   optional function(object) to show the field conditionally
 //   help:     optional tooltip
-//   get, set: for selects, optional functions get(object) and
-//             set(object, value) of a choice that is not a property itself
+//   get, set: optional functions get(object) and set(object, value) of a
+//             value that is not a property itself (`undefined` for a blank
+//             optional input)
 //
 // Durations are lists of numbers, and points one "latitude, longitude" (and
 // optionally elevation, in meters) a line.
@@ -369,13 +371,131 @@ export function specOf(specs, type) {
   };
 }
 
+// The number of antennas of a ground station or relay satellite: a property of
+// its communications, without which it links with any number at once.
+const ANTENNAS_FIELD = {
+  key: "communications", label: "Antennas", type: "integer", min: 1, optional: true, placeholder: "no limit",
+  help: "Number of satellites it can receive from at once, for analyses of data volumes",
+  get: function(o) { return o.communications ? o.communications.antennas || 1 : undefined; },
+  set: function(o, antennas) {
+    if (antennas !== undefined) {
+      if (!(antennas >= 1)) {
+        throw new Error("Enter at least one antenna.");
+      }
+      o.communications = _.assign({}, o.communications, { antennas: antennas });
+    } else if (o.communications && !_.isEmpty(o.communications.receivers)) {
+      throw new Error("A number is required, as its receivers are known.");
+    } else {
+      delete o.communications;
+    }
+  }
+};
+
 export const STATION_FIELDS = [
   { key: "name", label: "Name", type: "text", default: "Station" },
   _.assign({ key: "latitude", label: "Latitude", type: "number", min: -90, max: 90, default: 0 }, ANGLE),
   _.assign({ key: "longitude", label: "Longitude", type: "number", min: -180, max: 180, default: 0 }, ANGLE),
   { key: "elevation", label: "Ground elevation (above the ellipsoid)", type: "number", unit: "m", step: "any", default: 0 },
   _.assign({ key: "min_elevation_angle", label: "Min. elevation angle", type: "number", min: 0, max: 90, default: 5 }, ANGLE),
-  { key: "min_access_time", label: "Min. access", type: "duration", unit: "s", min: 0, step: "any", default: 0 }
+  { key: "min_access_time", label: "Min. access", type: "duration", unit: "s", min: 0, step: "any", default: 0 },
+  ANTENNAS_FIELD,
+  {
+    type: "note", label: "Receives only the bands of its receivers, as cataloged.",
+    showIf: function(station) { return station.communications && !_.isEmpty(station.communications.receivers); }
+  }
+];
+
+// --- Data of satellites ---
+
+function getTransmitters(system) {
+  return (system.communications && system.communications.transmitters) || [];
+}
+
+// Gets the transmitter of a link: "downlink" (to ground stations) or
+// "crosslink" (to relays).
+function getTransmitter(system, link) {
+  return _.find(getTransmitters(system), function(t) { return (t.link || "downlink") == link; });
+}
+
+// Whether the form can edit the transmitters of a system: at most one of each
+// link, at a fixed rate rather than one of a link budget.
+export function hasSimpleTransmitters(system) {
+  const transmitters = getTransmitters(system);
+  return _.every(transmitters, function(t) {
+    return t.max_data_rate && _.isEmpty(t.modes) && !t.modem;
+  }) && _.uniqBy(transmitters, function(t) { return t.link || "downlink"; }).length == transmitters.length;
+}
+
+// Sets the rate of a link, adding its transmitter in a band (or removing it, if
+// undefined). The downlink rate of the resources of a system applies only
+// without transmitters, so a transmitter replaces it.
+function setTransmitterRate(system, link, band, rate) {
+  const transmitters = getTransmitters(system).slice();
+  const resourceRate = system.resources && system.resources.downlink_rate;
+  if (resourceRate) {
+    if (transmitters.length == 0 && link != "downlink") {
+      transmitters.push({ type: "radio", link: "downlink", band: "X", max_data_rate: resourceRate });
+    }
+    delete system.resources.downlink_rate;
+  }
+  const transmitter = getTransmitter(system, link);
+  if (rate === undefined) {
+    _.pull(transmitters, transmitter);
+  } else if (transmitter) {
+    transmitter.max_data_rate = rate;
+  } else {
+    transmitters.push({ type: "radio", link: link, band: band, max_data_rate: rate });
+  }
+  system.communications = _.assign({}, system.communications, { transmitters: transmitters });
+}
+
+function rateField(link, band, label, help) {
+  return {
+    key: "communications.transmitters", label: label, type: "number", unit: "Mbit/s", scale: 1e6, min: 0, step: "any",
+    optional: true, placeholder: "none", help: help, span: 2, showIf: hasSimpleTransmitters,
+    get: function(system) {
+      const transmitter = getTransmitter(system, link);
+      if (transmitter) {
+        return transmitter.max_data_rate;
+      }
+      return link == "downlink" && getTransmitters(system).length == 0
+        ? _.get(system, "resources.downlink_rate") : undefined;
+    },
+    set: function(system, rate) {
+      if (rate !== undefined && !(rate > 0)) {
+        throw new Error("The rate must be positive (or blank).");
+      }
+      setTransmitterRate(system, link, band, rate);
+    }
+  };
+}
+
+function bandField(link, label) {
+  return {
+    key: "communications.transmitters", label: label, type: "select", span: 2,
+    options: _.map(["S", "X", "Ku", "Ka"], function(band) { return { value: band, label: band + "-band" }; }),
+    help: "Stations and relays of the catalog receive only the bands of their receivers; others receive any",
+    showIf: function(system) { return hasSimpleTransmitters(system) && Boolean(getTransmitter(system, link)); },
+    get: function(system) { return getTransmitter(system, link).band; },
+    set: function(system, band) { getTransmitter(system, link).band = band; }
+  };
+}
+
+// The data a satellite generates, stores, and sends (each satellite, of a
+// constellation).
+export const DATA_FIELDS = [
+  { key: "communications.generation.rate", label: "Data rate", type: "number", unit: "Mbit/s", scale: 1e6, min: 0, step: "any", optional: true, placeholder: "of instruments", span: 2, help: "Rate at which data are generated. Blank for the total of the instruments, if cataloged" },
+  { key: "communications.generation.duty_cycle", label: "Duty cycle", type: "number", unit: "%", scale: 0.01, min: 0, max: 100, step: "any", optional: true, placeholder: "100", help: "Share of the active time in which data are generated" },
+  { key: "communications.generation.activity", label: "Active", type: "select", default: "always", options: [{ value: "always", label: "Always" }, { value: "sunlit", label: "In sunlight" }, { value: "day", label: "Over daylight" }], help: "When data are generated: always, while the satellite is sunlit, or while the point below it is in daylight" },
+  { key: "resources.storage", label: "Storage", type: "number", unit: "GB", scale: 8e9, min: 0, step: "any", optional: true, placeholder: "no limit", span: 4, help: "Capacity of the data stored onboard, beyond which data generated are lost" },
+  rateField("downlink", "X", "Downlink rate", "Rate of the downlink to ground stations"),
+  bandField("downlink", "Downlink band"),
+  rateField("crosslink", "Ka", "Rate to relays", "Rate of the link to relay satellites, if any"),
+  bandField("crosslink", "Band to relays"),
+  {
+    type: "note", label: "Its transmitters have link budgets (or several share a link), which are edited in the JSON tab.",
+    showIf: function(system) { return !hasSimpleTransmitters(system); }
+  }
 ];
 
 // --- Data relays ---
@@ -430,7 +550,12 @@ export const RELAY_FIELDS = [
   },
   { key: "min_grazing_altitude", label: "Min. grazing altitude", type: "number", unit: "km", scale: 1000, step: "any", default: 100e3, help: "Lowest altitude of the line of sight between a satellite and a relay satellite, such as to clear the atmosphere" },
   { key: "max_range", label: "Max. range", type: "number", unit: "km", scale: 1000, min: 0, step: "any", optional: true, help: "Blank for no limit" },
-  { key: "min_access_time", label: "Min. access", type: "duration", unit: "s", min: 0, step: "any", default: 0 }
+  { key: "min_access_time", label: "Min. access", type: "duration", unit: "s", min: 0, step: "any", default: 0 },
+  _.assign({}, ANTENNAS_FIELD, { label: "Antennas of each satellite" }),
+  {
+    type: "note", label: "Receives only the bands of its receivers, as cataloged.",
+    showIf: function(relay) { return relay.communications && !_.isEmpty(relay.communications.receivers); }
+  }
 ];
 
 export function createRelay(name) {
@@ -659,7 +784,7 @@ export function renderFields(container, fields, object, onChange, columns) {
       }
       if (field.min !== undefined) { input.attr("min", field.min); }
       if (field.max !== undefined) { input.attr("max", field.max); }
-      if (field.optional) { input.attr("placeholder", "(default)"); }
+      if (field.optional) { input.attr("placeholder", field.placeholder || "(default)"); }
       input.val(toFormValue(field, value));
     }
     // an error converting the value is shown (keeping the input) until fixed
@@ -669,7 +794,7 @@ export function renderFields(container, fields, object, onChange, columns) {
         let converted;
         try {
           converted = fromFormValue(field, input.val());
-          if (field.set && converted !== undefined) {
+          if (field.set && (converted !== undefined || field.optional)) {
             field.set(object, converted);
           }
         } catch (e) {
@@ -681,7 +806,9 @@ export function renderFields(container, fields, object, onChange, columns) {
         feedback.hide();
         if (converted === undefined) {
           if (field.optional) {
-            _.unset(object, field.key);
+            if (!field.set) {
+              _.unset(object, field.key);
+            }
           } else {
             input.val(toFormValue(field, field.get ? field.get(object) : _.get(object, field.key)));
             return;

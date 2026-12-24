@@ -7,12 +7,13 @@ Task specifications for latency analysis endpoints.
 import functools
 import json
 from datetime import datetime, timedelta
-from typing import Callable, List, NamedTuple, Optional, Tuple
+from typing import Callable, Iterable, Iterator, List, NamedTuple, Optional, Tuple
 
 import geopandas as gpd
 import numpy as np
 import pandas as pd
 from tatc.analysis import (
+    DataFlowResult,
     collect_crosslinks,
     collect_downlinks,
     collect_observations,
@@ -22,11 +23,12 @@ from tatc.analysis import (
     grid_latencies,
     reduce_latencies,
 )
-from tatc.schemas import Crosslinks, GroundStation, Relay, Satellite
+from tatc.schemas import Crosslinks, DataFlow, GroundStation, Relay, Satellite
 
 from ..analysis.response import compute_delivery_response, grid_response
 from ..analysis.schemas import EventResponseOptions, ValuedMember, get_display_times
 from ..analysis.summary import (
+    DataFlowSummary,
     DeliveryRoutes,
     MemberKind,
     Weighting,
@@ -59,6 +61,7 @@ from ..utils.serialization import (
     to_response_json,
 )
 from ..worker import app
+from .flow import Flow, get_volume
 from .schemas import LatencyAnalysisResult
 
 LATENCY_COLUMNS = [
@@ -91,6 +94,16 @@ class Links(NamedTuple):
 
     downlinks: gpd.GeoDataFrame
     crosslinks: Optional[gpd.GeoDataFrame]
+
+
+class Outcome(NamedTuple):
+    """
+    The outcome of a design: the `latencies` of observations, and the `volume`
+    (bits) of data delivered (`None` without a data flow).
+    """
+
+    latencies: gpd.GeoDataFrame
+    volume: Optional[float] = None
 
 
 def parse_latencies(data: str = '{"features": []}') -> gpd.GeoDataFrame:
@@ -187,6 +200,34 @@ def _collect_links_cached(  # pylint: disable=too-many-arguments
     )
 
 
+@functools.lru_cache(maxsize=1)
+def _analyze_flow_cached(  # pylint: disable=too-many-arguments
+    satellites: Tuple[str, ...],
+    stations: Tuple[str, ...],
+    relays: Tuple[str, ...],
+    start: str,
+    end: str,
+    onboard_processing: float,
+    model: str,
+) -> Tuple[Flow, DataFlowResult]:
+    """
+    Analyzes the flow of data of JSON serialized objects, keeping the latest (see
+    `_collect_links_cached`).
+    """
+    links = _collect_links_cached(satellites, stations, relays, None, start, end)
+    flow = Flow.of(
+        links.downlinks,
+        [Satellite.model_validate_json(satellite) for satellite in satellites],
+        [GroundStation.model_validate_json(station) for station in stations],
+        [Relay.model_validate_json(relay) for relay in relays],
+        datetime.fromisoformat(start),
+        datetime.fromisoformat(end),
+        delay=timedelta(seconds=onboard_processing),
+        model=DataFlow.model_validate_json(model),
+    )
+    return flow, flow.analyze()
+
+
 def get_deliveries(latencies: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
     """
     Gets the latencies of observations with the times their data are available
@@ -261,61 +302,48 @@ def leave_out(
     )
 
 
-def total_latency(  # pylint: disable=too-many-arguments
-    observations: gpd.GeoDataFrame,
-    links: Links,
-    latencies: gpd.GeoDataFrame,
+def total_latency(
+    outcomes: Iterable[Outcome],
     points: gpd.GeoDataFrame,
     start: datetime,
     end: datetime,
     settings: ValueSettings,
-    compute: Callable[[gpd.GeoDataFrame, Links], gpd.GeoDataFrame],
 ) -> List[Totals]:
     """
     Adds up the latency of points with every member and without each.
 
     Args:
-        observations (geopandas.GeoDataFrame): The observations (each with an
-            identifier, `row`).
-        links (Links): The links of every member.
-        latencies (geopandas.GeoDataFrame): The latencies of the observations
-            with every member (with their `row`).
+        outcomes (Iterable[Outcome]): The latencies of observations with every
+            member, then those without each (in order).
         points (geopandas.GeoDataFrame): The points.
         start (datetime.datetime): The start of the analysis period.
         end (datetime.datetime): The end of the analysis period.
         settings (ValueSettings): The settings.
-        compute (Callable): Computes the latencies of observations with links.
 
     Returns:
-        List[Dict[str, List[float]]]: The totals with every member, then those
-            without each (in order).
+        List[Dict[str, List[float]]]: The totals of each outcome.
     """
 
-    def total(subset: gpd.GeoDataFrame) -> Totals:
-        subset = parse_latencies() if subset.empty else subset
-        reduced = reduce_latencies(subset, targets=points).reset_index(drop=True)
+    def total(outcome: Outcome) -> Totals:
+        latencies = outcome.latencies
+        latencies = parse_latencies() if latencies.empty else latencies
+        reduced = reduce_latencies(latencies, targets=points).reset_index(drop=True)
         latency = seconds(reduced["latency"])
+        metrics = {"downlinked": np.isfinite(latency).astype(float), "latency": latency}
+        if outcome.volume is not None:
+            # (the same for every point, so that its mean is the volume)
+            metrics["volume"] = np.full(len(reduced), outcome.volume)
         if settings.event_response is not None:
             reduced = compute_delivery_response(
-                get_deliveries(subset),
+                get_deliveries(latencies),
                 reduced,
                 start,
                 end,
                 settings.event_response.deadline,
             )
-        return total_metrics(
-            reduced,
-            {"downlinked": np.isfinite(latency).astype(float), "latency": latency},
-            settings,
-        )
+        return total_metrics(reduced, metrics, settings)
 
-    return [
-        total(latencies),
-        *(
-            total(leave_out(member, observations, links, latencies, compute))
-            for member in settings.members
-        ),
-    ]
+    return [total(outcome) for outcome in outcomes]
 
 
 def count_routes(latencies: pd.DataFrame) -> dict:
@@ -401,12 +429,14 @@ def collect_latencies_task(  # pylint: disable=too-many-arguments,too-many-local
     crosslinks: Optional[str] = None,
     onboard_processing: float = 0,
     processing: float = 0,
+    data_flow: Optional[str] = None,
     value: Optional[dict] = None,
 ) -> list:
     """
     Task to collect latencies of observations of a chunk of points by
     satellites: one, or, with crosslinks (as each may downlink the data of
-    any other) or to measure the value of members, all of them.
+    any other), with a data flow (as they share antennas), or to measure the
+    value of members, all of them.
 
     Args:
         points (str): GeoJSON serialized points.
@@ -423,6 +453,8 @@ def collect_latencies_task(  # pylint: disable=too-many-arguments,too-many-local
             until its data are ready to send.
         processing (float): The time (seconds) from a downlink until the data
             are available.
+        data_flow (Optional[str]): JSON serialized :class:`tatc.schemas.DataFlow`
+            options, or `None` for the timing of contacts alone.
         value (Optional[dict]): JSON serialized `ValueSettings` to measure
             the value of members, or `None`.
 
@@ -430,7 +462,8 @@ def collect_latencies_task(  # pylint: disable=too-many-arguments,too-many-local
         list: Tagged (`lat`) GeoJSON serialized `latencies` of observations,
             their `routes` (see `count_routes`), and (if included) GeoJSON
             serialized `contacts` with ground stations and `relay_contacts`,
-            and the JSON serialized timeline of `crosslinks`; and, if
+            the JSON serialized timeline of `crosslinks`, and those of `links`
+            and `relay_links` with the `data_flow` summary; and, if
             measured, tagged (`value`) totals with every member and without
             each (see `total_latency`).
     """
@@ -449,6 +482,7 @@ def collect_latencies_task(  # pylint: disable=too-many-arguments,too-many-local
         targets, members, *period, instrument_index=None
     )
     observations["row"] = np.arange(len(observations))
+    settings = None if value is None else ValueSettings.model_validate(value)
     options = (
         Crosslinks()
         if crosslinks is None
@@ -468,7 +502,40 @@ def collect_latencies_task(  # pylint: disable=too-many-arguments,too-many-local
             buffer_time=options.buffer_time,
         )
 
-    latencies = compute(observations, links)
+    flow, flow_result = None, None
+    if data_flow is None:
+        latencies = compute(observations, links)
+    else:
+        flow, flow_result = _analyze_flow_cached(
+            tuple(satellites),
+            tuple(stations),
+            tuple(relays or []),
+            start,
+            end,
+            onboard_processing,
+            data_flow,
+        )
+        latencies = flow.find_latencies(
+            flow_result, observations, timedelta(seconds=processing)
+        )
+
+    def get_outcomes() -> Iterator[Outcome]:
+        yield Outcome(latencies, get_volume(flow_result))
+        for member in settings.members:
+            if flow is None:
+                yield Outcome(
+                    leave_out(member, observations, links, latencies, compute)
+                )
+                continue
+            rest = flow.without(member)
+            result = rest.analyze()
+            yield Outcome(
+                rest.find_latencies(
+                    result, observations, timedelta(seconds=processing)
+                ),
+                get_volume(result),
+            )
+
     data = {
         "latencies": to_geojson(
             empty_frame(LATENCY_COLUMNS)
@@ -495,17 +562,16 @@ def collect_latencies_task(  # pylint: disable=too-many-arguments,too-many-local
                 names,
                 target_column="crosslink_satellite",
             ).model_dump_json()
+        if flow is not None:
+            data["data_flow"] = flow.summarize(flow_result).model_dump_json()
+            data["links"] = flow.get_links(flow_result, False).model_dump_json()
+            if relays:
+                data["relay_links"] = flow.get_links(
+                    flow_result, True
+                ).model_dump_json()
     results = [tag("lat", data)]
-    if value is not None:
-        totals = total_latency(
-            observations,
-            links,
-            latencies,
-            targets,
-            *period,
-            ValueSettings.model_validate(value),
-            compute,
-        )
+    if settings is not None:
+        totals = total_latency(get_outcomes(), targets, *period, settings)
         results.append(tag("value", totals))
     return results
 
@@ -671,15 +737,15 @@ def combine_latency_task(  # pylint: disable=too-many-arguments,too-many-locals
         colors=animation.colors,
         tatc_version=animation.tatc_version,
     )
-    # with crosslinks, one task collects those of every satellite
-    result.crosslinks = next(
-        (
-            Timeline.model_validate_json(d["crosslinks"])
-            for d in data
-            if "crosslinks" in d
-        ),
-        None,
-    )
+    # with crosslinks or a data flow, one task gives those of every satellite
+    given = {key: value for d in data for key, value in d.items()}
+    for key in ("crosslinks", "links", "relay_links"):
+        if key in given:
+            setattr(result, key, Timeline.model_validate_json(given[key]))
+    if "data_flow" in given:
+        result.summary.data_flow = DataFlowSummary.model_validate_json(
+            given["data_flow"]
+        )
     if relays:
         relay_contacts = concat(
             from_geojson(

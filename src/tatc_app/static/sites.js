@@ -142,7 +142,8 @@ function addCatalogRelays() {
         return entry.relay.name + " is already in the design.";
       }
       const name = uniqueName(entry.relay.name, _.map(design.relays, "name"));
-      addRelay(_.assign(createRelay(name), { satellites: satellites }));
+      addRelay(_.assign(createRelay(name), { satellites: satellites },
+        entry.relay.communications ? { communications: entry.relay.communications } : {}));
       return "Added " + _.map(satellites, "name").join(", ") + ".";
     });
     status.text(messages.join(" "));

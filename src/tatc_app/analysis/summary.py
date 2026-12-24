@@ -271,6 +271,9 @@ class ValueMetrics(BaseModel):
     latency: Optional[float] = Field(
         None, description="Mean latency (seconds) of those points."
     )
+    volume: Optional[float] = Field(
+        None, description="Data (bits) delivered to the ground, with a data flow."
+    )
     responded: Optional[float] = Field(
         None, description="Share of events answered, if assessed."
     )
@@ -417,6 +420,78 @@ class DeliveryRoutes(BaseModel):
     )
 
 
+class VolumeCurve(BaseModel):
+    """
+    Volume of data over time.
+    """
+
+    times: List[float] = Field(
+        ..., description="Times (seconds since the start of the analysis)."
+    )
+    volumes: List[float] = Field(..., description="Volume (bits) at each time.")
+
+
+class SatelliteDataFlow(BaseModel):
+    """
+    The data of a satellite over the analysis period, in bits.
+    """
+
+    name: str = Field(..., description="Name of the satellite.")
+    generated: float = Field(..., description="Data generated.")
+    delivered: float = Field(..., description="Data delivered to the ground.")
+    lost: float = Field(
+        ..., description="Data lost, as generated while the storage was full."
+    )
+    stored: float = Field(..., description="Data stored at the end.")
+    peak_stored: float = Field(..., description="Most data stored at once.")
+    storage: Optional[float] = Field(
+        None, description="Capacity of the storage, or `null` without a limit."
+    )
+
+
+class ReceiverDataFlow(BaseModel):
+    """
+    The data that a ground station or relay satellite receives.
+    """
+
+    name: str = Field(..., description="Name of the ground station or satellite.")
+    relay: Optional[str] = Field(
+        None, description="Name of the relay, of a relay satellite."
+    )
+    antennas: Optional[int] = Field(
+        None, description="Number of antennas, or `null` without a limit."
+    )
+    busy: Optional[float] = Field(
+        None,
+        description="Share of the antennas' time taken by links, or `null` without "
+        "a limit of antennas.",
+    )
+    volume: float = Field(..., description="Data (bits) received.")
+
+
+class DataFlowSummary(BaseModel):
+    """
+    Summary of the flow of data from satellites to the ground, in bits. The data
+    generated are those ready to send by the end of the analysis period.
+    """
+
+    generated: float = Field(..., description="Data generated.")
+    delivered: float = Field(..., description="Data delivered to the ground.")
+    lost: float = Field(
+        ..., description="Data lost, as generated while a storage was full."
+    )
+    stored: float = Field(..., description="Data stored onboard at the end.")
+    curve: VolumeCurve = Field(
+        ..., description="Data stored onboard all satellites over time."
+    )
+    satellites: List[SatelliteDataFlow] = Field(
+        ..., description="Data of each satellite."
+    )
+    receivers: List[ReceiverDataFlow] = Field(
+        ..., description="Data through each ground station and relay satellite."
+    )
+
+
 class LatencySummary(BaseModel):
     """
     Summary of data latency over the points of a region.
@@ -457,6 +532,11 @@ class LatencySummary(BaseModel):
         None,
         description="Summary of the response to events, from their onset to "
         "the delivery of an observation, if assessed.",
+    )
+    data_flow: Optional[DataFlowSummary] = Field(
+        None,
+        description="Volumes of data generated, delivered, lost, and stored, if "
+        "requested.",
     )
     member_value: Optional[MemberValueSummary] = Field(
         None, description="Value of each member of the design, if measured."

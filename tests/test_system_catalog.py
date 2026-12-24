@@ -1,4 +1,5 @@
 from pydantic import TypeAdapter
+from tatc.analysis import is_data_flow_modeled
 from tatc.catalog import get_system
 from tatc.schemas import GroundStation, Relay, Satellite
 
@@ -54,8 +55,13 @@ class SystemCatalogTestCase(TatcTestCase):
         (tdrs,) = response.json()
         self.assertEqual(tdrs["id"], "tdrs")
         self.assertEqual(tdrs["relay"]["name"], "TDRS")
-        # those in service, at their longitudes
+        # those in service, at their longitudes, with their antennas
         relay = Relay.model_validate(tdrs["relay"])
+        self.assertEqual(relay.communications.antennas, 2)
+        self.assertEqual(
+            [receiver.band for receiver in relay.communications.receivers],
+            ["S", "Ku", "Ka"],
+        )
         expected = get_system("tdrs").build_relay()
         self.assertEqual(
             [(s.name, s.orbit.longitude) for s in relay.satellites],
@@ -91,9 +97,16 @@ class SystemCatalogTestCase(TatcTestCase):
                     min_elevation_angle=default["min_elevation_angle"],
                     **{
                         key: stations[expected.name][key]
-                        for key in ("name", "latitude", "longitude", "elevation")
+                        for key in (
+                            "name",
+                            "latitude",
+                            "longitude",
+                            "elevation",
+                            "communications",
+                        )
                     },
                 )
+                self.assertEqual(station.communications, expected.communications)
                 self.assertEqual(station.latitude, expected.latitude)
                 self.assertEqual(station.longitude, expected.longitude)
                 self.assertAlmostEqual(station.elevation, expected.elevation, 1)
@@ -136,6 +149,13 @@ class SystemCatalogTestCase(TatcTestCase):
             system = adapter.validate_python(satellite)
             self.assertEqual(system.orbit.get_catalog_number(), norad_id)
             self.assertEqual([i.name for i in system.instruments], ["OLI"])
+            self.assertEqual(system.get_payload_resources().data_rate, 265e6)
+        # with what sizes the flow of its data, if cataloged (not of Landsat 9)
+        landsat_8, landsat_9 = map(adapter.validate_python, result["satellites"])
+        self.assertTrue(is_data_flow_modeled(landsat_8))
+        self.assertEqual(landsat_8.resources.storage, 3.1e12)
+        self.assertEqual(landsat_8.communications.transmitters[0].band, "X")
+        self.assertFalse(is_data_flow_modeled(landsat_9))
         self.assertEqual(self.download.calls, 1)
         self.assertEqual(self.download_object.calls, [])
 
