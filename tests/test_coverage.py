@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 import msgpack
 import numpy as np
 import pandas as pd
+from shapely.geometry import box
 from tatc.analysis import (
     aggregate_observations,
     collect_observations,
@@ -18,6 +19,8 @@ from tatc.schemas import (
     GeneralPerturbationsOrbit,
     Instrument,
     Point,
+    Satellite,
+    TwoLineElements,
     WalkerConstellation,
 )
 
@@ -116,6 +119,46 @@ class CoverageAnalysisTestCase(TatcTestCase):
         self.assertEqual(
             {p["id"] for p in czml[1:]},
             {f"sat/{m.name}" for m in members} | {f"fp/{m.name}/0" for m in members},
+        )
+
+    def test_analyze_coverage_across_antimeridian(self):
+        satellite = Satellite(
+            name="Sat",
+            orbit=TwoLineElements(tle=TLE),
+            instruments=[Instrument(name="I", field_of_regard=120)],
+        )
+        start = datetime(2022, 6, 21, tzinfo=timezone.utc)
+
+        def analyze(mask):
+            polygon = {"type": "Polygon", "coordinates": [list(mask.exterior.coords)]}
+            result = self.analysis_result(
+                "/analyze/coverage",
+                CoverageAnalysisRequest(
+                    satellites=[satellite],
+                    start=start,
+                    end=start + timedelta(days=1),
+                    points=PointGenerator(distance=500e3, mask=polygon),
+                    cells=CellGenerator(distance=500e3, mask=polygon),
+                ),
+                CoverageAnalysisResult,
+            )
+            # every point is in a cell
+            indices = {i for cell in result.cell_targets.values() for i in cell}
+            self.assertEqual(indices, set(range(len(result.points.features))))
+            return {
+                (
+                    round((f.geometry.coordinates[0] + 180) % 360, 6),
+                    round(f.geometry.coordinates[1], 6),
+                ): f.properties["samples"]
+                for f in result.points.features
+            }
+
+        samples = analyze(box(170, -10, 190, 10))
+        self.assertGreater(sum(samples.values()), 0)
+        # as on each side of the antimeridian
+        self.assertEqual(
+            samples,
+            analyze(box(170, -10, 180, 10)) | analyze(box(-180, -10, -170, 10)),
         )
 
     def test_result_as_stored(self):

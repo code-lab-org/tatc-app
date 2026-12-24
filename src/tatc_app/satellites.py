@@ -7,17 +7,22 @@ The accepted platform types mirror the space objects of the `tatc` library
 `TrainConstellation`, `MOGConstellation`, and `SOCConstellation`, each of
 which accepts every orbit type of `tatc.schemas.AllOrbits` (including two
 line elements, `{"type": "tle", "tle": [line1, line2]}`), instrument type of
-`tatc.schemas.AllInstruments`, and attitude, subject to the library's own
-validation. A request without a `type` is treated as a `Satellite`.
+`tatc.schemas.AllInstruments` other than sounders (limb sounders, and radio
+occultation and GNSS reflectometry receivers, which have no view of targets to
+analyze), and attitude, subject to the library's own validation. A request
+without a `type` is treated as a `Satellite`.
 
 @author: Paul T. Grogan <paul.grogan@asu.edu>
 """
 
 from typing import Annotated, Any, Iterable, List, Union
 
-from pydantic import Discriminator, Tag
+from pydantic import AfterValidator, Discriminator, Tag
 from tatc.schemas import (
+    LimbSounder,
     MOGConstellation,
+    OccultationReceiver,
+    ReflectometryReceiver,
     Satellite,
     SOCConstellation,
     TrainConstellation,
@@ -42,6 +47,28 @@ SpaceSystem = Union[
     SOCConstellation,
 ]
 
+# instruments whose soundings TAT-C analyzes with other methods: the analyses
+# of the views of instruments raise errors for them
+SOUNDERS = (LimbSounder, OccultationReceiver, ReflectometryReceiver)
+
+
+def _check_instruments(system: SpaceSystem) -> SpaceSystem:
+    """
+    Checks that a satellite or constellation carries no sounders.
+
+    Raises:
+        ValueError: If any instrument is a sounder.
+    """
+    sounders = [i.name for i in system.instruments if isinstance(i, SOUNDERS)]
+    if sounders:
+        raise ValueError(
+            f"'{system.name}' carries sounders, which this application does not "
+            f"analyze: {', '.join(sounders)}. Remove limb, occultation, and "
+            "reflectometry instruments."
+        )
+    return system
+
+
 SpaceSystemInput = Annotated[
     Union[
         Annotated[Satellite, Tag("satellite")],
@@ -51,6 +78,7 @@ SpaceSystemInput = Annotated[
         Annotated[SOCConstellation, Tag("soc")],
     ],
     Discriminator(_get_space_system_type),
+    AfterValidator(_check_instruments),
 ]
 
 

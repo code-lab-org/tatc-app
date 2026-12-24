@@ -12,7 +12,12 @@ from importlib import resources
 from typing import FrozenSet, Optional, Union
 
 import geopandas as gpd
-from shapely.geometry import MultiPolygon, Polygon, shape
+from shapely import union_all
+from shapely.affinity import translate
+from shapely.geometry import MultiPolygon, Polygon, box, shape
+
+# whole turns of the Earth (degrees) at which masks may extend
+_TURNS = (-360, 0, 360)
 
 
 class KnownShape(str, Enum):
@@ -94,6 +99,31 @@ def load_known_shape(known_shape: KnownShape) -> Union[Polygon, MultiPolygon]:
             .geometry.union_all()
         )
     raise ValueError(f"Unknown shape: {known_shape}")
+
+
+def wrap_mask(
+    mask: Union[Polygon, MultiPolygon],
+) -> Union[Polygon, MultiPolygon]:
+    """
+    Wraps the parts of a mask beyond 180 degrees longitude (as of a mask
+    drawn across the antimeridian) to longitudes from -180 to 180 degrees,
+    splitting it at the antimeridian. Its edges stay as drawn, however long.
+
+    Args:
+        mask (Union[Polygon, MultiPolygon]): The mask.
+
+    Returns:
+        Union[Polygon, MultiPolygon]: The wrapped mask.
+    """
+    west, south, east, north = mask.bounds
+    if west >= -180 and east <= 180:
+        return mask
+    turns = [mask.intersection(box(t - 180, south, t + 180, north)) for t in _TURNS]
+    wrapped = union_all([translate(part, -t) for part, t in zip(turns, _TURNS)])
+    if isinstance(wrapped, (Polygon, MultiPolygon)):
+        return wrapped
+    # leave out the points and lines where the mask only touches a meridian
+    return MultiPolygon([g for g in wrapped.geoms if isinstance(g, Polygon)])
 
 
 def resolve_mask(

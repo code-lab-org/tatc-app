@@ -9,9 +9,9 @@ carries them, as most tailor their along-track fields of view to the orbit and
 the analysis time step, and some schedule their tilt by day over the analysis
 period. A satellite has one attitude, shared by its instruments, so adding a
 configuration sets the satellite's attitude to the validated one, which also
-orients any instruments it already carries. Limb sounders and radio occultation
-receivers, whose soundings TAT-C analyzes with their own methods (not views of
-instruments), are not listed.
+orients any instruments it already carries. Sounders (limb sounders, and radio
+occultation and GNSS reflectometry receivers), whose soundings TAT-C analyzes
+with their own methods (not views of instruments), are not listed.
 
 @author: Paul T. Grogan <paul.grogan@asu.edu>
 """
@@ -24,15 +24,12 @@ import re
 from typing import Any
 
 from pydantic import BaseModel, Field, TypeAdapter
-from tatc.catalog import InstrumentClass, InstrumentEntry, get_entry, list_entries
+from tatc.catalog import InstrumentEntry, get_entry, list_entries
 from tatc.schemas import Satellite
 
 from ..satellites import SpaceSystemInput
 from .capture import capture_catalog_warnings
-from .systems import CatalogPeriod
-
-SOUNDERS = (InstrumentClass.LIMB, InstrumentClass.OCCULTATION)
-"""Classes of instruments whose soundings TAT-C analyzes with other methods."""
+from .systems import CatalogPeriod, is_analyzable
 
 _SPACE_SYSTEM = TypeAdapter(SpaceSystemInput)
 
@@ -107,14 +104,6 @@ class CatalogInstrumentResult(BaseModel):
         + "instruments the satellite already carried.",
     )
     notes: list[str] = Field([], description="What the instrument does not model.")
-
-
-def is_analyzable(entry: InstrumentEntry) -> bool:
-    """
-    Checks whether an entry has views of instruments to analyze (not
-    soundings).
-    """
-    return entry.instrument_class not in SOUNDERS
 
 
 @functools.cache

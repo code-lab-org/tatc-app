@@ -16,6 +16,23 @@ by `__version__` in `src/tatc_app/__init__.py`.
 
 ### Changed
 
+- Require TAT-C 3.12 (>= 3.12.0, < 3.13). Update workers with the server.
+  Some results change, so runs saved before differ from new ones:
+  - The points of Fibonacci lattices, and of the last row and column of
+    equally spaced grids, move slightly.
+  - Equally spaced cells cover the whole region, including those whose centers
+    are outside its bounds, which were left out.
+  - Instruments with fields of regard wider than 180 degrees observe to the
+    horizon, rather than less the wider they are.
+- The system catalog adds CYGNSS. Its reflectometry receivers, as limb sounders
+  and radio occultation receivers, are not analyzed, so its satellites load
+  with TAT-C's default instrument.
+- Satellites with sounders (limb, occultation, or reflectometry instruments,
+  new in TAT-C's schemas) are rejected (HTTP 422).
+- Regions follow their edges as drawn, straight in longitude and latitude,
+  including swath regions with edges longer than 180 degrees of longitude. In
+  requests, a region across the antimeridian has longitudes beyond 180 degrees
+  (such as 170 to 190).
 - ID tokens are validated with `joserfc` (now a direct dependency), as
   `authlib.jose` is deprecated.
 - Only published releases are deployed, not each push to `main`: the server
@@ -25,6 +42,9 @@ by `__version__` in `src/tatc_app/__init__.py`.
 
 ### Fixed
 
+- Regions across the antimeridian: a longitude minimum greater than the maximum
+  (such as 170 to -170) gives the region across it, and custom regions follow
+  the polygon drawn on the globe. Their grids went the long way around.
 - The schema reference documents the changes to a saved run (`RunUpdate`),
   and the README's link to the changelog works in the documentation.
 - Timelines of analysis results no longer use pandas behavior deprecated in
