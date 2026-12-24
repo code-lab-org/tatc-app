@@ -66,6 +66,7 @@ def combine_coverage_signature(
         get_weighting(request.points).value,
         sufficiency=_dump(request.sufficiency),
         sample_size=_dump(request.sample_size) if sized else None,
+        event_response=_dump(request.event_response),
     )
 
 

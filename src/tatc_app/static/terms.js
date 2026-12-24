@@ -1,5 +1,24 @@
-// Terms of the results of coverage-like analyses (data only, so it imports
+// Terms of the results of analyses (data only, so it imports
 // no other module of the app: other modules use it as they load).
+
+// What answers an event (`answer`, as "time from an event to ..."), and how
+// observations that last count (`detail`), by the type of analysis whose
+// results assess event response.
+export const RESPONSE_TERMS = {
+  coverage: {
+    answer: "the next observation",
+    detail: "Events that begin during an observation are answered at once."
+  },
+  coincidence: {
+    answer: "the next coincidence",
+    detail: "Events that begin during a coincidence are answered at once."
+  },
+  latency: {
+    answer: "the delivery of an observation",
+    detail: "Each observation counts once, at its midpoint, however long it lasts: " +
+      "times are overestimated for satellites that observe a point for hours, as from geostationary orbit."
+  }
+};
 
 // The terms of the results of coverage-like analyses, by type: of the
 // observations of points (coverage), or of their coincident observations

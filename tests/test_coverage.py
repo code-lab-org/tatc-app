@@ -17,6 +17,7 @@ from tatc.generation import (
 )
 from tatc.schemas import (
     GeneralPerturbationsOrbit,
+    GeosynchronousOrbit,
     Instrument,
     Point,
     Satellite,
@@ -24,6 +25,7 @@ from tatc.schemas import (
     WalkerConstellation,
 )
 
+from tatc_app.analysis.schemas import EventResponseOptions
 from tatc_app.coverage.schemas import (
     CoverageAnalysisRequest,
     CoverageAnalysisResult,
@@ -110,6 +112,7 @@ class CoverageAnalysisTestCase(TatcTestCase):
         self.assertNotIn("relative_error", result.points.features[0].properties)
         self.assertNotIn("relative_error", result.cells.features[0].properties)
         self.assertIsNone(result.summary.sufficiency)
+        self.assertIsNone(result.summary.event_response)
         # tracks for each member, colored by constellation
         self.assertEqual(len(result.tracks.tracks), len(members))
         self.assertTrue(all(c == "#ff0000" for c in result.colors.values()))
@@ -287,6 +290,81 @@ class CoverageAnalysisTestCase(TatcTestCase):
                 },
             )
             self.assertEqual(response.status_code, 422, sufficiency)
+
+    def test_analyze_coverage_event_response(self):
+        result = self.analysis_result(
+            "/analyze/coverage",
+            CoverageAnalysisRequest(
+                satellites=[self.satellite],
+                start=self.start,
+                end=self.end,
+                points=PointGenerator(method="equally_spaced", distance=5000e3),
+                cells=CellGenerator(method="equally_spaced", distance=5000e3),
+                event_response=EventResponseOptions(deadline=timedelta(hours=3)),
+            ),
+            CoverageAnalysisResult,
+        )
+        for feature in result.points.features + result.cells.features:
+            for column in (
+                "responded",
+                "response",
+                "max_response",
+                "within_deadline",
+            ):
+                self.assertIn(column, feature.properties)
+        for feature in result.points.features:
+            p = feature.properties
+            self.assertEqual(p["samples"] > 0, p["responded"] > 0)
+            self.assertLessEqual(p["within_deadline"], p["responded"] + 1e-9)
+            if p["samples"] > 0:
+                self.assertLessEqual(p["response_p50"], p["response_p90"])
+                self.assertLessEqual(p["response_p90"], p["max_response"])
+        summary = result.summary.event_response
+        self.assertEqual(summary.deadline, 3 * 3600)
+        self.assertGreater(summary.within_deadline, 0)
+        self.assertLessEqual(summary.within_deadline, summary.responded)
+        self.assertLessEqual(summary.responded, result.summary.observed)
+
+    def test_analyze_coverage_geostationary_event_response(self):
+        # events in constant view are answered at once
+        result = self.analysis_result(
+            "/analyze/coverage",
+            CoverageAnalysisRequest(
+                satellites=[
+                    Satellite(
+                        name="Geo",
+                        orbit=GeosynchronousOrbit(longitude=-75, epoch=self.start),
+                        instruments=[Instrument(name="Test", field_of_regard=17)],
+                    )
+                ],
+                start=self.start,
+                end=self.end,
+                points=[Point(id=0, latitude=20, longitude=-80)],
+                cells=CellGenerator(method="equally_spaced", distance=5000e3),
+                event_response=EventResponseOptions(),
+            ),
+            CoverageAnalysisResult,
+        )
+        p = result.points.features[0].properties
+        self.assertAlmostEqual(p["responded"], 1)
+        self.assertAlmostEqual(p["max_response"], 0)
+        self.assertNotIn("within_deadline", p)
+        self.assertIsNone(result.summary.event_response.within_deadline)
+
+    def test_analyze_coverage_invalid_deadline(self):
+        for deadline in (0, -60, "soon"):
+            response = self.client.post(
+                "/analyze/coverage",
+                json={
+                    "satellites": [self.satellite.model_dump(mode="json")],
+                    "start": "2022-06-01T00:00:00Z",
+                    "end": "2022-06-02T00:00:00Z",
+                    "points": {"method": "equally_spaced", "distance": 5000e3},
+                    "cells": {"method": "equally_spaced", "distance": 5000e3},
+                    "eventResponse": {"deadline": deadline},
+                },
+            )
+            self.assertEqual(response.status_code, 422, deadline)
 
     def test_analyze_coverage_points_list(self):
         points = [

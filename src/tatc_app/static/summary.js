@@ -6,7 +6,7 @@
 // Charts are plain SVG, styled by the `summary-` classes of styles.css.
 
 import { durationUnit, formatDuration, formatKilometers, formatShare, formatValue } from "./index.js";
-import { COVERAGE_TERMS } from "./terms.js";
+import { COVERAGE_TERMS, RESPONSE_TERMS } from "./terms.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -448,6 +448,10 @@ export function renderCoverageSummary(container, summary, terms) {
   if (summary.sample_size) {
     renderSampleSizeSummary(root, summary.sample_size);
   }
+  if (summary.event_response) {
+    renderResponseSummary(root, summary.event_response,
+      terms === COVERAGE_TERMS.coincidence ? RESPONSE_TERMS.coincidence : RESPONSE_TERMS.coverage);
+  }
   root.append($("<p>").addClass("small text-muted mb-0").text(weightingNote(summary)));
 }
 
@@ -521,6 +525,45 @@ function renderSampleSizeSummary(container, sizes) {
       histogramChart(sizes.median_histogram, "Median ground sample size",
         "Points with a sized observation", "Median sample size",
         { unit: { label: "km", seconds: 1000 } })
+    );
+  }
+}
+
+// Renders the summary of event response (`event_response` of a coverage or
+// latency summary) in a container, by the terms of its analysis (see
+// `RESPONSE_TERMS`).
+function renderResponseSummary(container, response, terms) {
+  container.append($("<div>").addClass("summary-section-title").text("Event response time"));
+  container.append($("<div>").addClass("summary-section-note").text(
+    "Time from an event to " + terms.answer + " of its place, for events equally likely to begin " +
+    "at any time of the period. Times are of the events answered within the period. " + terms.detail
+  ));
+  const tiles = $("<div>").addClass("summary-tiles").appendTo(container);
+  if (response.deadline) {
+    tiles.append(statTile("Within " + formatDuration(response.deadline), formatShare(response.within_deadline),
+      "of all events answered by the deadline"));
+  }
+  if (response.response) {
+    const unit = durationUnit(response.response.p90);
+    tiles.append(statTile("Mean response time", formatDuration(response.response.mean, unit),
+      "points' " + distributionDetail(response.response, unit)));
+  } else {
+    tiles.append(statTile("Mean response time", "–", "no event is answered"));
+  }
+  if (response.response_p90) {
+    tiles.append(statTile("90th percentile response", formatDuration(response.response_p90.median),
+      "median of points"));
+  }
+  if (response.max_response) {
+    tiles.append(statTile("Longest response", formatDuration(response.max_response.max),
+      "median of points " + formatDuration(response.max_response.median)));
+  }
+  tiles.append(statTile("Events answered", formatShare(response.responded),
+    "the rest begin too late in the period, or where none are"));
+  if (response.response_histogram) {
+    $("<div>").addClass("summary-charts").appendTo(container).append(
+      histogramChart(response.response_histogram, "Mean response time",
+        "Points with an event answered", "Mean response")
     );
   }
 }
@@ -607,6 +650,9 @@ export function renderLatencySummary(container, summary) {
       histogramChart(summary.latency_histogram, "Mean latency",
         "Points with a downlinked observation", "Mean latency")
     );
+  }
+  if (summary.event_response) {
+    renderResponseSummary(root, summary.event_response, RESPONSE_TERMS.latency);
   }
   root.append($("<p>").addClass("small text-muted mb-0").text(weightingNote(summary)));
 }

@@ -87,11 +87,16 @@ def test_run_again_restores_coverage_inputs(page):
     set_value(page, "#sufficiency-sigma", 1.5)
     # (the default instrument has no pixels: sized, without a maximum)
     set_checked(page, "#sample-size-enabled")
+    set_checked(page, "#event-response-enabled")
+    page.select_option("#event-response-deadline-unit", "60")
+    set_value(page, "#event-response-deadline", 45)
     assert run_analysis(page) == ""
     name = save_run(page)
     # change the inputs, then run the saved run again
     set_checked(page, "#sufficiency-enabled", False)
     set_checked(page, "#sample-size-enabled", False)
+    page.select_option("#event-response-deadline-unit", "3600")
+    set_checked(page, "#event-response-enabled", False)
     set_value(page, "#analysis-duration", 0.5)
     run_saved_run_again(page, name)
     assert page.is_checked("#sufficiency-enabled")
@@ -99,6 +104,9 @@ def test_run_again_restores_coverage_inputs(page):
     assert page.input_value("#sufficiency-decorrelation") == "2"
     assert page.input_value("#sufficiency-sigma") == "1.5"
     assert page.is_checked("#sample-size-enabled")
+    assert page.is_checked("#event-response-enabled")
+    assert page.input_value("#event-response-deadline-unit") == "60"
+    assert page.input_value("#event-response-deadline") == "45"
     assert page.input_value("#analysis-duration") == "0.25"
 
 

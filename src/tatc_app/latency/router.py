@@ -70,8 +70,14 @@ def enqueue_latency_analysis(
             to_geojson(cells),
             stations,
             request.start.isoformat(),
+            request.end.isoformat(),
             request.get_member_colors(),
             get_weighting(request.points).value,
+            event_response=(
+                None
+                if request.event_response is None
+                else request.event_response.model_dump(mode="json")
+            ),
         ),
         slot,
     )
