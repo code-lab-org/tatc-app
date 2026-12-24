@@ -10,7 +10,11 @@ from geojson_pydantic import FeatureCollection
 from pydantic import Field, field_validator
 from tatc.schemas import GroundStation
 
-from ..analysis.schemas import AnimatedResult, PointsCellsAnalysisRequest
+from ..analysis.schemas import (
+    AnimatedResult,
+    EventResponseOptions,
+    PointsCellsAnalysisRequest,
+)
 from ..analysis.summary import LatencySummary
 from ..analysis.timeline import Timeline
 
@@ -29,6 +33,13 @@ class LatencyAnalysisRequest(PointsCellsAnalysisRequest):
         "end",
         description="Downlink of an observation made during a contact: at the "
         "`end` of that contact, at the `next` contact, or `immediate`.",
+    )
+    event_response: Optional[EventResponseOptions] = Field(
+        None,
+        description="Options to also assess the response to events: the time from "
+        "the onset of an event at a point to the earliest downlink of an "
+        "observation of it made since (`null` to skip it). Each observation "
+        "counts once, when it is `observed`, however long it lasts.",
     )
 
     @field_validator("stations")
@@ -53,12 +64,18 @@ class LatencyAnalysisResult(AnimatedResult):
     points: FeatureCollection = Field(
         ...,
         description="Point-level latency statistics (`target_hash`, `samples`, "
-        "mean `latency` in seconds), for every point.",
+        "mean `latency` in seconds), for every point. With event response, "
+        "also the share of events `responded` to, the mean `response`, "
+        "`response_p50`, `response_p90`, and longest `max_response` (in "
+        "seconds, to events that are answered), and `within_deadline`, given a "
+        "deadline (the share of all events answered within it).",
     )
     cells: FeatureCollection = Field(
         ...,
         description="Cell-level latency statistics (`cell_id`, `samples`, mean "
-        "`latency` in seconds), for every cell.",
+        "`latency` in seconds), for every cell. With event response, also the "
+        "mean `responded`, `response`, and `within_deadline`, and the longest "
+        "`max_response`, of its points.",
     )
     timeline: Timeline = Field(
         ...,

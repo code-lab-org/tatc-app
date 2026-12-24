@@ -199,6 +199,44 @@ class SampleSizeSummary(BaseModel):
     )
 
 
+class EventResponseSummary(BaseModel):
+    """
+    Summary of the response to events that begin at any point of a region and
+    any time of the analysis period, with equal chance.
+    """
+
+    deadline: Optional[float] = Field(
+        None, description="Deadline of a response (seconds), if given."
+    )
+    within_deadline: Optional[float] = Field(
+        None,
+        description="Share of events answered within the deadline, if given "
+        "(those not answered in the period fall short).",
+    )
+    responded: float = Field(
+        ...,
+        description="Share of events answered in the period (those after the "
+        "last observation, or delivery, of a point are not).",
+    )
+    response: Optional[Distribution] = Field(
+        None,
+        description="Distribution of the mean response time (seconds) of "
+        "points, to events that are answered.",
+    )
+    response_histogram: Optional[Histogram] = Field(
+        None, description="Histogram of the mean response time."
+    )
+    response_p90: Optional[Distribution] = Field(
+        None,
+        description="Distribution of the 90th percentile response time "
+        "(seconds) of points.",
+    )
+    max_response: Optional[Distribution] = Field(
+        None,
+        description="Distribution of the longest response time (seconds) of " "points.",
+    )
+
+
 class CoverageSummary(BaseModel):
     """
     Summary of coverage over the points of a region.
@@ -234,6 +272,11 @@ class CoverageSummary(BaseModel):
     sample_size: Optional[SampleSizeSummary] = Field(
         None, description="Summary of ground sample sizes, if sized."
     )
+    event_response: Optional[EventResponseSummary] = Field(
+        None,
+        description="Summary of the response to events, from their onset to "
+        "the next observation, if assessed.",
+    )
 
 
 class LatencySummary(BaseModel):
@@ -262,6 +305,11 @@ class LatencySummary(BaseModel):
         description="Mean duration (seconds) of contacts that end within the "
         "analysis period.",
     )
+    event_response: Optional[EventResponseSummary] = Field(
+        None,
+        description="Summary of the response to events, from their onset to "
+        "the delivery of an observation, if assessed.",
+    )
 
 
 def point_weights(points: pd.DataFrame, weighting: Weighting) -> np.ndarray:
@@ -288,6 +336,13 @@ def weighted_share(mask: np.ndarray, weights: np.ndarray) -> float:
     """
     total = weights.sum()
     return float(weights[mask].sum() / total) if total > 0 else 0.0
+
+
+def weighted_mean(values: np.ndarray, weights: np.ndarray) -> float:
+    """
+    Gets the weighted mean of the values of points (zero without points).
+    """
+    return float(np.average(values, weights=weights)) if weights.sum() > 0 else 0.0
 
 
 def weighted_quantile(values: np.ndarray, weights: np.ndarray, q: float) -> float:
@@ -543,11 +598,7 @@ def summarize_sufficiency(  # pylint: disable=too-many-arguments,too-many-locals
         revisit_p90=revisit_p90,
         max_gap=max_gap,
         max_gap_histogram=max_gap_histogram,
-        local_time_coverage=(
-            float(np.average(local_coverage, weights=weights))
-            if weights.sum() > 0
-            else 0.0
-        ),
+        local_time_coverage=weighted_mean(local_coverage, weights),
         local_time_shares=[
             float(s) for s in (totals / totals.sum() if totals.sum() > 0 else totals)
         ],
@@ -589,6 +640,44 @@ def summarize_sample_sizes(
         median=median,
         median_histogram=median_histogram,
         best=best,
+    )
+
+
+def summarize_response(
+    points: pd.DataFrame,
+    weighting: Weighting,
+    deadline: Optional[timedelta] = None,
+) -> EventResponseSummary:
+    """
+    Summarizes the event response of points.
+
+    Args:
+        points (pandas.DataFrame): The points, with their event response (see
+            `response.compute_observation_response`) and point `geometry`.
+        weighting (Weighting): The weighting of points.
+        deadline (Optional[datetime.timedelta]): The deadline, if any.
+
+    Returns:
+        EventResponseSummary: The summary.
+    """
+    weights = point_weights(points, weighting)
+    response, response_histogram = summarize_values(
+        seconds(points["response"]), weights
+    )
+    response_p90, _ = summarize_values(seconds(points["response_p90"]), weights)
+    max_response, _ = summarize_values(seconds(points["max_response"]), weights)
+    return EventResponseSummary(
+        deadline=None if deadline is None else deadline.total_seconds(),
+        within_deadline=(
+            None
+            if deadline is None
+            else weighted_mean(points["within_deadline"].to_numpy(float), weights)
+        ),
+        responded=weighted_mean(points["responded"].to_numpy(float), weights),
+        response=response,
+        response_histogram=response_histogram,
+        response_p90=response_p90,
+        max_response=max_response,
     )
 
 

@@ -186,10 +186,30 @@ function rangeOfValues(property, scale) {
   };
 }
 
+// The display modes of the event response of points (only of results that
+// assess it).
+const RESPONSE_DISPLAY_MODES = [
+  {
+    value: "response", label: "Mean event response (final)", unit: "h",
+    eventResponse: true, reverse: true, property: "response", scale: 1 / 3600,
+    range: rangeOfValues("response", 1 / 3600)
+  },
+  {
+    value: "max-response", label: "Longest event response (final)", unit: "h",
+    eventResponse: true, reverse: true, property: "max_response", scale: 1 / 3600,
+    range: rangeOfValues("max_response", 1 / 3600)
+  },
+  {
+    value: "within-deadline", label: "Events within deadline (final)", unit: "%",
+    deadline: true, property: "within_deadline", scale: 100,
+    range: function() { return [0, 100]; }
+  }
+];
+
 // The display modes of coverage-like results (see `COVERAGE_TERMS`), with
 // the names of their events (such as "observations"): of their counts, the
-// time since and between them, their sampling sufficiency, and their ground
-// sample sizes (only of results that assess them).
+// time since and between them, their sampling sufficiency, their ground
+// sample sizes, and their event response (only of results that assess them).
 function coverageDisplayModes(terms, event) {
   return [
     {
@@ -246,7 +266,7 @@ function coverageDisplayModes(terms, event) {
       sampleSize: true, reverse: true, property: "sample_size_min", scale: 1 / 1000,
       range: rangeOfValues("sample_size_min", 1 / 1000)
     }
-  ];
+  ].concat(RESPONSE_DISPLAY_MODES);
 }
 
 // The display modes of coverage, coincidence, and latency results (in the
@@ -269,20 +289,25 @@ const DISPLAY_MODES = {
       value: "latency", label: "Mean data latency (final)", unit: "h",
       reverse: true, property: "latency", scale: 1 / 3600,
       range: rangeOfValues("latency", 1 / 3600)
-    }
+    },
+    ...RESPONSE_DISPLAY_MODES
   ]
 };
 
 // Lists the display modes of results of a type: those of sampling
-// sufficiency and of ground sample sizes only if the results assess them.
+// sufficiency, ground sample sizes, and event response (with a deadline)
+// only if the results assess them.
 // Keeps the selected mode if it is listed.
 function updateDisplayModes(type, result) {
   const select = $("#" + type + "-mode");
   const selected = select.val();
   const summary = (result && result.summary) || {};
+  const eventResponse = summary.event_response;
   const modes = _.filter(DISPLAY_MODES[type], function(mode) {
     return (!mode.sufficiency || Boolean(summary.sufficiency)) &&
-      (!mode.sampleSize || Boolean(summary.sample_size));
+      (!mode.sampleSize || Boolean(summary.sample_size)) &&
+      (!mode.eventResponse || Boolean(eventResponse)) &&
+      (!mode.deadline || Boolean(eventResponse && eventResponse.deadline));
   });
   fillSelect(select, modes);
   if (_.some(modes, { value: selected })) {
@@ -533,6 +558,9 @@ export function setupAnalysis() {
   });
   $("#sufficiency-enabled").change(function() {
     $("#sufficiency-options").toggle($(this).is(":checked"));
+  });
+  $("#event-response-enabled").change(function() {
+    $("#event-response-options").toggle($(this).is(":checked"));
   });
   $("#analysis-run").click(runSelectedAnalysis);
   $("#analysis-data").click(showAnalysisData);

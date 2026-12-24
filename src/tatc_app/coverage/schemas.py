@@ -11,7 +11,11 @@ from geojson_pydantic import FeatureCollection
 from pydantic import Field, field_validator, model_validator
 
 from ..analysis.sample_sizes import is_sized
-from ..analysis.schemas import AnimatedResult, PointsCellsAnalysisRequest
+from ..analysis.schemas import (
+    AnimatedResult,
+    EventResponseOptions,
+    PointsCellsAnalysisRequest,
+)
 from ..analysis.summary import CoverageSummary
 from ..analysis.timeline import Timeline
 from ..utils.schemas import CamelModel
@@ -99,6 +103,12 @@ class CoverageAnalysisRequest(PointsCellsAnalysisRequest):
         description="Options to size the ground samples of observations (`null` "
         "to skip it).",
     )
+    event_response: Optional[EventResponseOptions] = Field(
+        None,
+        description="Options to also assess the response to events: the time from "
+        "the onset of an event at a point to its next observation (`null` to "
+        "skip it).",
+    )
 
     @model_validator(mode="after")
     def validate_sample_size(self) -> "CoverageAnalysisRequest":
@@ -143,7 +153,11 @@ class CoverageAnalysisResult(AnimatedResult):
         "`sample_size_median` and `sample_size_min` (meters) of its "
         "observations, and the numbers of its `observations`, "
         "`observations_sized`, and `observations_meeting` the maximum sample "
-        "size (before coarser observations are dropped).",
+        "size (before coarser observations are dropped). With event response, "
+        "also the share of events `responded` to, the mean `response`, "
+        "`response_p50`, `response_p90`, and longest `max_response` (in "
+        "seconds, to events that are answered), and `within_deadline`, given a "
+        "deadline (the share of all events answered within it).",
     )
     cells: FeatureCollection = Field(
         ...,
@@ -153,7 +167,9 @@ class CoverageAnalysisResult(AnimatedResult):
         "`sampling_error`) and mean `effective_samples` of its observed "
         "points, and the mean `local_time_coverage` and longest `max_gap` of "
         "all its points. With sample sizes, also the mean `sample_size_median` "
-        "and smallest `sample_size_min` of its points.",
+        "and smallest `sample_size_min` of its points. With event response, "
+        "also the mean `responded`, `response`, and `within_deadline`, and the "
+        "longest `max_response`, of its points.",
     )
     timeline: Timeline = Field(
         ..., description="Observations of points (in the order of `points`)."

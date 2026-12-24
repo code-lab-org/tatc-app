@@ -18,6 +18,7 @@ from tatc.analysis import (
 )
 from tatc.schemas import Satellite
 
+from ..analysis.response import compute_observation_response, grid_response
 from ..analysis.sample_sizes import (
     POINT_COLUMNS,
     add_point_sizes,
@@ -26,10 +27,12 @@ from ..analysis.sample_sizes import (
     size_observations,
     summarize_point_sizes,
 )
+from ..analysis.schemas import EventResponseOptions
 from ..analysis.sufficiency import compute_sufficiency, grid_sufficiency
 from ..analysis.summary import (
     Weighting,
     summarize_coverage,
+    summarize_response,
     summarize_sample_sizes,
     summarize_sufficiency,
 )
@@ -155,6 +158,7 @@ def compute_coverage(  # pylint: disable=too-many-arguments
     sufficiency: Optional[SufficiencyOptions] = None,
     sample_size: Optional[SampleSizeOptions] = None,
     sizes: Optional[pd.DataFrame] = None,
+    event_response: Optional[EventResponseOptions] = None,
 ) -> dict:
     """
     Reduces aggregated observations to coverage statistics of points and
@@ -175,6 +179,8 @@ def compute_coverage(  # pylint: disable=too-many-arguments
             sample sizes of points and cells, or `None` (without sizes).
         sizes (Optional[pandas.DataFrame]): The sample sizes of the observed
             points (see `sample_sizes.summarize_point_sizes`), if sized.
+        event_response (Optional[EventResponseOptions]): Options to also
+            assess the event response of points and cells, or `None`.
 
     Returns:
         dict: The `points`, `cells`, `timeline`, `cell_targets`, and
@@ -219,6 +225,13 @@ def compute_coverage(  # pylint: disable=too-many-arguments
         summary.sample_size = summarize_sample_sizes(
             reduced, weighting, sample_size.max_sample_size
         )
+    if event_response is not None:
+        deadline = event_response.deadline
+        reduced = compute_observation_response(
+            observations, reduced, epoch, end, deadline
+        )
+        gridded = grid_response(reduced, gridded, cell_targets)
+        summary.event_response = summarize_response(reduced, weighting, deadline)
     return {
         "points": json.loads(to_geojson(reduced)),
         "cells": json.loads(to_geojson(gridded)),
@@ -239,6 +252,7 @@ def combine_coverage_task(
     weighting: str,
     sufficiency: Optional[dict] = None,
     sample_size: Optional[dict] = None,
+    event_response: Optional[dict] = None,
 ) -> str:
     """
     Task to combine the observations of chunks of points into coverage
@@ -258,6 +272,8 @@ def combine_coverage_task(
         sample_size (Optional[dict]): JSON serialized `SampleSizeOptions` of
             the sample sizes the parallel tasks give (tagged `size`), or
             `None` without sizes.
+        event_response (Optional[dict]): JSON serialized
+            `EventResponseOptions`, or `None` to skip event response.
 
     Returns:
         str: JSON serialized `CoverageAnalysisResult`.
@@ -297,6 +313,11 @@ def combine_coverage_task(
                     else SampleSizeOptions.model_validate(sample_size)
                 ),
                 sizes,
+                (
+                    None
+                    if event_response is None
+                    else EventResponseOptions.model_validate(event_response)
+                ),
             ),
             tracks=animation.tracks,
             colors=animation.colors,

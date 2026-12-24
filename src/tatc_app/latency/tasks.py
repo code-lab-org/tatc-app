@@ -6,7 +6,7 @@ Task specifications for latency analysis endpoints.
 
 import json
 from datetime import datetime
-from typing import List
+from typing import List, Optional
 
 import geopandas as gpd
 from tatc.analysis import (
@@ -18,7 +18,9 @@ from tatc.analysis import (
 )
 from tatc.schemas import GroundStation, Satellite
 
-from ..analysis.summary import Weighting, summarize_latency
+from ..analysis.response import compute_delivery_response, grid_response
+from ..analysis.schemas import EventResponseOptions
+from ..analysis.summary import Weighting, summarize_latency, summarize_response
 from ..analysis.tasks import combine_animation, get_cell_targets, tag, untag
 from ..analysis.timeline import build_timeline
 from ..utils.serialization import (
@@ -125,15 +127,17 @@ def collect_latencies_task(
     )
 
 
-def compute_latency(
+def compute_latency(  # pylint: disable=too-many-arguments
     latencies: gpd.GeoDataFrame,
     contacts: gpd.GeoDataFrame,
     points: gpd.GeoDataFrame,
     cells: gpd.GeoDataFrame,
     stations: List[GroundStation],
     epoch: datetime,
+    end: datetime,
     members: List[str],
     weighting: Weighting,
+    event_response: Optional[EventResponseOptions] = None,
 ) -> dict:
     """
     Reduces latencies of observations to statistics of points and cells,
@@ -145,9 +149,13 @@ def compute_latency(
         points (geopandas.GeoDataFrame): The points.
         cells (geopandas.GeoDataFrame): The cells.
         stations (List[tatc.schemas.GroundStation]): The ground stations.
-        epoch (datetime.datetime): The reference time.
+        epoch (datetime.datetime): The reference time (the start of the
+            analysis period).
+        end (datetime.datetime): The end of the analysis period.
         members (List[str]): The member satellite names.
         weighting (Weighting): The weighting of points in the summary.
+        event_response (Optional[EventResponseOptions]): Options to also
+            assess the event response of points and cells, or `None`.
 
     Returns:
         dict: The `points`, `cells`, `timeline`, `contacts`, `stations`,
@@ -155,6 +163,13 @@ def compute_latency(
     """
     reduced = reduce_latencies(latencies, targets=points).reset_index(drop=True)
     gridded = grid_latencies(reduced, cells)
+    cell_targets = get_cell_targets(reduced, cells)
+    summary = summarize_latency(reduced, contacts, weighting)
+    if event_response is not None:
+        deadline = event_response.deadline
+        reduced = compute_delivery_response(latencies, reduced, epoch, end, deadline)
+        gridded = grid_response(reduced, gridded, cell_targets)
+        summary.event_response = summarize_response(reduced, weighting, deadline)
     return {
         "points": json.loads(to_geojson(reduced)),
         "cells": json.loads(to_geojson(gridded)),
@@ -174,8 +189,8 @@ def compute_latency(
             target_column="ground_station",
         ),
         "stations": stations,
-        "cell_targets": get_cell_targets(reduced, cells),
-        "summary": summarize_latency(reduced, contacts, weighting),
+        "cell_targets": cell_targets,
+        "summary": summary,
     }
 
 
@@ -186,8 +201,10 @@ def combine_latency_task(
     cells: str,
     stations: list,
     start: str,
+    end: str,
     colors: dict,
     weighting: str,
+    event_response: Optional[dict] = None,
 ) -> str:
     """
     Task to combine latencies of observations into latency statistics.
@@ -198,9 +215,12 @@ def combine_latency_task(
         cells (str): GeoJSON serialized cells.
         stations (list): List of JSON serialized :class:`tatc.schemas.GroundStation` objects.
         start (str): ISO 8601 serialized start time (reference time).
+        end (str): ISO 8601 serialized end time.
         colors (dict): Display colors by member satellite name.
         weighting (str): The weighting of points in the summary (see
             `Weighting`).
+        event_response (Optional[dict]): JSON serialized
+            `EventResponseOptions`, or `None` to skip event response.
 
     Returns:
         str: JSON serialized `LatencyAnalysisResult`.
@@ -230,8 +250,14 @@ def combine_latency_task(
                 from_geojson(cells, columns=["cell_id", "geometry"]),
                 [GroundStation.model_validate_json(station) for station in stations],
                 animation.epoch,
+                datetime.fromisoformat(end),
                 animation.members,
                 Weighting(weighting),
+                (
+                    None
+                    if event_response is None
+                    else EventResponseOptions.model_validate(event_response)
+                ),
             ),
             tracks=animation.tracks,
             colors=animation.colors,

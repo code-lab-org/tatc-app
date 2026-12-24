@@ -14,6 +14,7 @@ from pydantic import (
     Field,
     PrivateAttr,
     StringConstraints,
+    field_validator,
     model_validator,
 )
 from tatc.schemas import Point, Satellite
@@ -228,6 +229,32 @@ class AnalysisRequest(CamelModel):
                 constellation of each member, by name.
         """
         return {member.name: i for i, member in self._get_system_members()}
+
+
+class EventResponseOptions(CamelModel):
+    """
+    Options to assess the response to events that begin at any time of the
+    analysis period with equal chance: the time from the onset of an event at
+    each point to its next observation (or coincidence), or, of a latency
+    analysis, to the delivery of the data of an observation.
+    """
+
+    deadline: Optional[timedelta] = Field(
+        None,
+        description="Deadline of a response (seconds, or an ISO 8601 duration), "
+        "to report the share of events answered within it.",
+        examples=[10800],
+    )
+
+    @field_validator("deadline")
+    @classmethod
+    def validate_deadline(cls, value: Optional[timedelta]) -> Optional[timedelta]:
+        """
+        Validates the deadline is positive.
+        """
+        if value is not None and value <= timedelta(0):
+            raise ValueError("The deadline must be positive.")
+        return value
 
 
 class PointsCellsAnalysisRequest(AnalysisRequest):

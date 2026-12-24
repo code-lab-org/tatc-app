@@ -5,10 +5,10 @@
 
 import { usesRegion } from "./analysis.js";
 import { design } from "./design-state.js";
-import { formatValue, showResultsTable } from "./index.js";
+import { formatDuration, formatValue, showResultsTable } from "./index.js";
 import { boxPolygon, getCellsSpec, getPointsSpec, getRegionMask } from "./region.js";
 import { renderCoverageSummary, renderLatencySummary, renderRegionSummary } from "./summary.js";
-import { COVERAGE_TERMS } from "./terms.js";
+import { COVERAGE_TERMS, RESPONSE_TERMS } from "./terms.js";
 import { viewer } from "./viewer.js";
 
 // An invalid input of an analysis, shown as the error of the Analysis tab.
@@ -106,6 +106,35 @@ function writeSampleSize(sampleSize) {
   $("#sample-size-max").val(max ? inputNumber(max / 1000) : "");
 }
 
+// Reads the options of event response, or null if not assessed.
+function readEventResponse() {
+  if (!$("#event-response-enabled").is(":checked")) {
+    return null;
+  }
+  const deadline = optionalNumber("#event-response-deadline");
+  if (deadline !== null && !(deadline > 0)) {
+    throw new InputError("The deadline must be positive (or blank).");
+  }
+  return {
+    deadline: deadline === null ? null : deadline * Number($("#event-response-deadline-unit").val())
+  };
+}
+
+// Sets the inputs of event response from its options (none to turn it off).
+function writeEventResponse(eventResponse) {
+  $("#event-response-enabled").prop("checked", Boolean(eventResponse));
+  $("#event-response-options").toggle(Boolean(eventResponse));
+  const seconds = Number(eventResponse && eventResponse.deadline);
+  if (seconds > 0) {
+    // the largest unit of which it is a whole number (or else minutes)
+    const unit = _.find([86400, 3600], function(u) { return seconds % u == 0; }) || 60;
+    $("#event-response-deadline-unit").val(String(unit));
+    $("#event-response-deadline").val(inputNumber(seconds / unit));
+  } else {
+    $("#event-response-deadline").val("");
+  }
+}
+
 // Reads the options of coincident observations.
 function readCoincidence() {
   const minPlatforms = Number($("#coincidence-min").val());
@@ -142,6 +171,46 @@ function hours(seconds) {
   return seconds === null ? null : seconds / 3600;
 }
 
+function percent(share) {
+  return share === null || share === undefined ? null : 100 * share;
+}
+
+// The columns of the event response of points (none if not assessed, by its
+// summary).
+function responseColumns(summary) {
+  if (!summary) {
+    return [];
+  }
+  return [
+    { title: "Events answered (%)", key: "responded_pct", format: fixed2 },
+    { title: "Mean response (h)", key: "response_h", format: fixed2 },
+    { title: "Median response (h)", key: "response_p50_h", format: fixed2 },
+    { title: "90th pct. response (h)", key: "response_p90_h", format: fixed2 },
+    { title: "Longest response (h)", key: "max_response_h", format: fixed2 }
+  ].concat(summary.deadline
+    ? [{ title: "Answered within " + formatDuration(summary.deadline) + " (%)", key: "within_deadline_pct", format: fixed2 }]
+    : []);
+}
+
+// The values of the event response of a point (see `responseColumns`).
+function responseValues(summary, p) {
+  return summary ? {
+    responded_pct: percent(p.responded),
+    response_h: hours(p.response),
+    response_p50_h: hours(p.response_p50),
+    response_p90_h: hours(p.response_p90),
+    max_response_h: hours(p.max_response),
+    within_deadline_pct: percent(p.within_deadline)
+  } : {};
+}
+
+// The note on the event response of points of results of a type.
+function responseNote(summary, type) {
+  return summary
+    ? " Response is the time from an event, equally likely to begin at any time of the period, to " + RESPONSE_TERMS[type].answer + "."
+    : "";
+}
+
 // The columns of the statistics of points shared by results of a type.
 function pointColumns(type) {
   return [
@@ -166,14 +235,15 @@ function pointRows(result, values) {
 }
 
 // Shows the statistics of points of coverage or coincidence results, with
-// those of their sampling sufficiency and ground sample sizes, if assessed.
+// those of their sampling sufficiency, ground sample sizes, and event
+// response, if assessed.
 function showCoverageData(analysis, onCompare) {
   const result = analysis.result;
   const terms = COVERAGE_TERMS[analysis.type];
   const coincidence = analysis.type == "coincidence";
   const sufficiency = result.summary && result.summary.sufficiency;
   const sampleSize = result.summary && result.summary.sample_size;
-  const percent = function(share) { return share === null || share === undefined ? null : 100 * share; };
+  const eventResponse = result.summary && result.summary.event_response;
   const km = function(meters) { return meters === null || meters === undefined ? null : meters / 1000; };
   let columns = pointColumns(analysis.type).concat([
     { title: coincidence ? "Mean coincidence duration (s)" : "Mean access (s)", key: "access_s", format: fixed2 },
@@ -204,6 +274,7 @@ function showCoverageData(analysis, onCompare) {
         : []
     );
   }
+  columns = columns.concat(responseColumns(eventResponse));
   showResultsTable({
     title: coincidence ? "Coincidence Statistics" : "Coverage Statistics",
     columns: columns,
@@ -221,13 +292,14 @@ function showCoverageData(analysis, onCompare) {
         sample_size_min_km: km(p.sample_size_min),
         observations_sized: p.observations_sized,
         observations_meeting: p.observations_meeting
-      } : {});
+      } : {}, responseValues(eventResponse, p));
     }),
     filename: analysis.type + "-points",
     note: (coincidence
       ? "Statistics of the coincident observations of each point over the analysis period: periods when enough platforms observe it at once."
       : "Statistics of each point over the analysis period. Overlapping observations by several satellites count once.") +
-      (sufficiency ? " " + terms.revisitAxis + " runs from the end of one to the start of the next; times between samples run between their midpoints." : ""),
+      (sufficiency ? " " + terms.revisitAxis + " runs from the end of one to the start of the next; times between samples run between their midpoints." : "") +
+      responseNote(eventResponse, analysis.type),
     summary: result.summary ? function(container) { renderCoverageSummary(container, result.summary, terms); } : null,
     onCompare: onCompare
   });
@@ -255,12 +327,14 @@ export const ANALYSES = {
     readInputs: function(base) {
       return _.assign(base, readGrid(), {
         sufficiency: readSufficiency(),
-        sample_size: readSampleSize()
+        sample_size: readSampleSize(),
+        event_response: readEventResponse()
       });
     },
     writeInputs: function(request) {
       writeSufficiency(request.sufficiency);
       writeSampleSize(request.sample_size);
+      writeEventResponse(request.event_response);
     },
     showData: showCoverageData
   },
@@ -275,13 +349,15 @@ export const ANALYSES = {
     readInputs: function(base) {
       return _.assign(base, readGrid(), {
         sufficiency: readSufficiency(),
-        sample_size: readSampleSize()
+        sample_size: readSampleSize(),
+        event_response: readEventResponse()
       }, readCoincidence());
     },
     writeInputs: function(request) {
       writeCoincidence(request);
       writeSufficiency(request.sufficiency);
       writeSampleSize(request.sample_size);
+      writeEventResponse(request.event_response);
     },
     showData: showCoverageData
   },
@@ -415,24 +491,32 @@ export const ANALYSES = {
       }
       return _.assign(base, readGrid(), {
         stations: design.stations,
-        during_contact: $("#latency-contact").val()
+        during_contact: $("#latency-contact").val(),
+        event_response: readEventResponse()
       });
     },
     writeInputs: function(request) {
       if (request.during_contact) {
         $("#latency-contact").val(request.during_contact);
       }
+      writeEventResponse(request.event_response);
     },
     showData: function(analysis, onCompare) {
       const result = analysis.result;
       const contacts = result.contacts;
+      const eventResponse = result.summary && result.summary.event_response;
       const epoch = new Date(contacts.epoch).getTime();
       showResultsTable({
         title: "Data Latency Statistics",
-        columns: pointColumns("latency").concat([{ title: "Mean latency (h)", key: "latency_h", format: fixed2 }]),
-        rows: pointRows(result, function(p) { return { latency_h: hours(p.latency) }; }),
+        columns: pointColumns("latency").concat(
+          [{ title: "Mean latency (h)", key: "latency_h", format: fixed2 }],
+          responseColumns(eventResponse)
+        ),
+        rows: pointRows(result, function(p) {
+          return _.assign({ latency_h: hours(p.latency) }, responseValues(eventResponse, p));
+        }),
         filename: "latency-points",
-        note: "Statistics of each point over the analysis period.",
+        note: "Statistics of each point over the analysis period." + responseNote(eventResponse, "latency"),
         summary: result.summary ? function(container) { renderLatencySummary(container, result.summary); } : null,
         onCompare: onCompare,
         extras: [{

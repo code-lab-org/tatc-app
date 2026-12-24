@@ -166,6 +166,15 @@ const CURRENT_RUN = "current";
 let savedDesigns = [];
 let collapsedGroups = {};
 
+// The metrics of the event response of runs (that assess it).
+const RESPONSE_METRICS = [
+  { label: "Events answered by the deadline", optional: true, value: function(s) { return s.event_response && s.event_response.within_deadline; }, kind: "share" },
+  { label: "Response deadline", optional: true, value: function(s) { return s.event_response && s.event_response.deadline; }, kind: "duration" },
+  { label: "Mean response time", optional: true, value: function(s) { return s.event_response && s.event_response.response && s.event_response.response.mean; }, kind: "duration" },
+  { label: "Median 90th percentile response time", optional: true, value: function(s) { return s.event_response && s.event_response.response_p90 && s.event_response.response_p90.median; }, kind: "duration" },
+  { label: "Events answered in the period", optional: true, value: function(s) { return s.event_response && s.event_response.responded; }, kind: "share" }
+];
+
 // The metrics of runs of coverage-like analyses (see `COVERAGE_TERMS`).
 function coverageRunMetrics(terms) {
   const twice = terms.twice.charAt(0).toUpperCase() + terms.twice.slice(1);
@@ -187,6 +196,7 @@ function coverageRunMetrics(terms) {
       // ground sample sizes (of runs that size them)
       { label: "Median ground sample size", optional: true, value: function(s) { return s.sample_size && s.sample_size.median && s.sample_size.median.median; }, kind: "length" },
       { label: "Max. sample size required", optional: true, value: function(s) { return s.sample_size && s.sample_size.max_sample_size; }, kind: "length" },
+      ...RESPONSE_METRICS,
       { label: "Analysis period", value: function(s) { return _.last(s.coverage.times); }, kind: "duration" },
       { label: "Points", value: function(s) { return s.points; }, kind: "count" }
     ]
@@ -223,6 +233,7 @@ const RUN_METRICS = {
       { label: "90th percentile latency", value: function(s) { return s.latency && s.latency.p90; }, kind: "duration" },
       { label: "Contacts", value: function(s) { return s.contacts; }, kind: "count" },
       { label: "Mean contact duration", value: function(s) { return s.contact_duration; }, kind: "duration" },
+      ...RESPONSE_METRICS,
       { label: "Points", value: function(s) { return s.points; }, kind: "count" }
     ]
   }

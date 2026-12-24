@@ -6,9 +6,11 @@ import pytest
 
 from .helpers import (
     add_sites_and_satellite,
+    analysis_error,
     open_analysis_tab,
     run_analysis,
     set_checked,
+    set_value,
     show_results,
     wait_for_animation,
 )
@@ -54,6 +56,26 @@ def test_coverage_with_sufficiency_and_sample_sizes(page):
     set_checked(page, "#sample-size-enabled")
     assert run_analysis(page) == ""
     assert "Sampling" in show_results(page)["summary"]
+
+
+@pytest.mark.parametrize("analysis", ["coverage", "coincidence", "latency"])
+def test_event_response(page, analysis):
+    add_sites_and_satellite(page)
+    open_analysis_tab(page, analysis)
+    set_checked(page, "#event-response-enabled")
+    set_value(page, "#event-response-deadline", -1)
+    assert "deadline" in analysis_error(page)
+    set_value(page, "#event-response-deadline", 90)
+    page.select_option("#event-response-deadline-unit", "60")
+    assert run_analysis(page) == ""
+    modes = page.eval_on_selector_all(
+        f"#{analysis}-mode option", "options => options.map(o => o.value)"
+    )
+    assert {"response", "max-response", "within-deadline"} <= set(modes)
+    page.select_option(f"#{analysis}-mode", "within-deadline")
+    summary = show_results(page)["summary"]
+    assert "Event response time" in summary
+    assert "Within 90 min" in summary
 
 
 def test_failed_polls_are_retried(page):

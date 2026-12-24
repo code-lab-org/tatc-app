@@ -14,6 +14,7 @@ from tatc.schemas import (
     WalkerConstellation,
 )
 
+from tatc_app.analysis.schemas import EventResponseOptions
 from tatc_app.coincidence.schemas import (
     CoincidenceAnalysisRequest,
     CoincidenceAnalysisResult,
@@ -140,6 +141,7 @@ class CoincidenceTestCase(TatcTestCase):
         request = self.request(
             colors=["#ff0000", "#00ff00"],
             sufficiency=SufficiencyOptions(decorrelation_time=timedelta(hours=6)),
+            event_response=EventResponseOptions(deadline=HOUR),
         )
         result = self.analysis_result(
             "/analyze/coincidence", request, CoincidenceAnalysisResult
@@ -164,6 +166,9 @@ class CoincidenceTestCase(TatcTestCase):
         self.assertGreater(summary.observed, 0)
         self.assertIsNotNone(summary.sufficiency)
         self.assertIn("relative_error", result.points.features[0].properties)
+        # and their event response
+        self.assertGreater(summary.event_response.within_deadline, 0)
+        self.assertIn("response", result.points.features[0].properties)
         # the czml document
         czml = self.get_json(f"/analyze/coincidence/{self.task_id}/czml")
         self.assertEqual(czml[0]["id"], "document")

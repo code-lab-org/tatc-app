@@ -11,6 +11,13 @@ by `__version__` in `src/tatc_app/__init__.py`.
 
 ### Added
 
+- Event response time of coverage, coincidence, and latency analyses
+  (`eventResponse` of their requests): the time from an event, equally likely
+  to begin at any time of the analysis period, to the next observation (or
+  coincidence) of its place, or to the delivery of an observation. Results give
+  the mean, median, 90th percentile, and longest response, the share of events
+  answered, and, with a deadline, the share answered within it, for each point
+  and over the region.
 - The documentation is built on pull requests and published to GitHub Pages
   on each push to `main`.
 

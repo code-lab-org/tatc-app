@@ -38,6 +38,11 @@ tasks and visualized with animated results (CZML) in the GUI:
  * Data latency (`/analyze/latency`): latency to downlink observations at ground stations.
  * Point access (`/analyze/overflight`): access windows of satellites to target points.
 
+Coverage, coincidence, and latency analyses optionally assess event response:
+the time from an event, equally likely to begin at any time of the analysis
+period, to the next observation (or coincidence) of its place, or to the
+delivery of an observation, and the share of events answered by a deadline.
+
 Coverage and latency results also summarize the region: the share of it
 observed (or downlinked), distributions of revisit (or latency) times, and the
 share observed over time, weighting points by the area each represents.

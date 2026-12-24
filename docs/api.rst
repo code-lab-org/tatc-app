@@ -75,6 +75,21 @@ coverage (or coincidence) is computed.
 
 .. autopydantic_model:: tatc_app.analysis.summary.SampleSizeSummary
 
+A coverage, coincidence, or latency analysis may also assess event response
+(``event_response`` of its request), for events equally likely to begin at any
+time of the analysis period: the time from the onset of an event at each point
+to the start of its next observation (or coincidence), or none for an event
+that begins during one. In a latency analysis, it is the time to the earliest
+downlink of an observation made since the onset, each made at the time it is
+``observed``: a long observation, as by a geostationary satellite, counts once,
+which overestimates its response. Events after the last observation (or
+delivery) of a point are not answered: they count toward the shares of events,
+but not toward the response times.
+
+.. autopydantic_model:: tatc_app.analysis.schemas.EventResponseOptions
+
+.. autopydantic_model:: tatc_app.analysis.summary.EventResponseSummary
+
 Coincident Observations
 ^^^^^^^^^^^^^^^^^^^^^^^
 

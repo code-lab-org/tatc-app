@@ -409,6 +409,32 @@
               </div>
             </div>
 
+            <!-- Coverage, coincidence, and latency: event response -->
+            <div class="analysis-panel" data-analysis="coverage coincidence latency">
+              <div class="form-group">
+                <div class="form-check">
+                  <input type="checkbox" class="form-check-input" id="event-response-enabled">
+                  <label for="event-response-enabled" class="form-check-label" title="How long after an event begins at a point it is next observed (or, for data latency, the data of an observation are delivered)">Event response time</label>
+                </div>
+              </div>
+              <div id="event-response-options" style="display:none">
+                <div class="form-group row">
+                  <label for="event-response-deadline" class="col-sm-5 col-form-label" title="Required response time, to report the share of events answered within it">Deadline</label>
+                  <div class="input-group col-sm-7">
+                    <input type="number" min="0" step="any" class="form-control" id="event-response-deadline" placeholder="optional">
+                    <div class="input-group-append">
+                      <select class="custom-select" id="event-response-deadline-unit" aria-label="Deadline unit">
+                        <option value="60">min</option>
+                        <option value="3600" selected>h</option>
+                        <option value="86400">d</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+                <p class="small text-muted">Events are equally likely to begin at any time of the analysis period. Those after a point's last observation (or delivery) go unanswered, so use a period much longer than the time between observations.</p>
+              </div>
+            </div>
+
             <!-- Access -->
             <div class="analysis-panel" data-analysis="access">
               <div class="form-group fill-list">
