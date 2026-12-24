@@ -120,11 +120,14 @@ class Flow:
         """
         samples = self.samples
         if member.kind == MemberKind.ground_station:
-            # (samples of relays name no ground station)
+            # (a relay may have a ground station of the same name)
             return replace(
                 self,
                 stations=[s for s in self.stations if s.name != member.name],
-                samples=samples[samples["ground_station"] != member.name],
+                samples=samples[
+                    (samples["ground_station"] != member.name)
+                    | samples["relay"].notna()
+                ],
             )
         if member.kind == MemberKind.relay:
             return replace(

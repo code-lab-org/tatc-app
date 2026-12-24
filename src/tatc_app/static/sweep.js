@@ -323,8 +323,10 @@ function renderSweepSummary(container, summary, described) {
     return _.some(valid, function(result) { return metricValue(metric, result) !== null; });
   });
   const has = function(key) { return _.some(available, { key: key }); };
-  const x = has(chosen.x) ? chosen.x : _.find(["cost", "satellites"], has);
-  const y = has(chosen.y) ? chosen.y : _.find(["response", "revisit", "observed"], has);
+  // (designs without points, or that fail, have no metrics of their coverage)
+  const others = _.map(available, "key");
+  const x = has(chosen.x) ? chosen.x : _.find(["cost", "satellites"].concat(others), has);
+  const y = has(chosen.y) ? chosen.y : _.find(["response", "revisit", "observed"].concat(_.without(others, x), x), has);
   const tiles = $("<div>").addClass("summary-tiles").appendTo(root);
   const broken = _.filter(valid, isBroken).length;
   const invalid = summary.designs.length - valid.length;
@@ -332,6 +334,10 @@ function renderSweepSummary(container, summary, described) {
     broken ? formatNumber(broken, 0) + " break a constraint" : null,
     invalid ? formatNumber(invalid, 0) + " not valid" : null
   ]).join(" · ")));
+  if (available.length == 0) {
+    $("<p>").addClass("small text-muted").text("No design has results to compare: see the notes of each.").appendTo(root);
+    return;
+  }
   const frontTile = $("<div>").appendTo(tiles).css("display", "contents");
   const axes = $("<div>").addClass("sweep-axes").appendTo(root);
   const charts = $("<div>").addClass("summary-charts").appendTo(root);

@@ -4,6 +4,7 @@ from unittest import mock
 from tatc.schemas import (
     CircularOrbit,
     CommonGroundTrackConstellation,
+    ConicalInstrument,
     Instrument,
     MOGConstellation,
     Satellite,
@@ -160,6 +161,85 @@ class SweepTestCase(TatcTestCase):
         self.assertEqual(fleet.instruments[0].field_of_regard, 30)
         self.assertEqual(first.interval.total_seconds(), 60)
         self.assertEqual(request.get_swept_systems(), [0, 1])
+
+    def test_derived_properties(self):
+        # TAT-C derives the field of regard of a cone, and the swath width of
+        # streets of coverage, for the values of each design
+        scanner = {
+            "type": "conical",
+            "name": "Scanner",
+            "cone_angle": 20,
+            "along_track_field_of_view": 2,
+        }
+        satellite = {
+            "type": "satellite",
+            "name": "S",
+            "orbit": {"type": "circular", "mean_altitude": 600e3, "epoch": EPOCH},
+            "instruments": [scanner],
+        }
+        streets = {
+            "type": "soc",
+            "name": "Streets",
+            "orbit": {"type": "circular", "mean_altitude": 800e3, "inclination": 88},
+            "min_elevation_angle": 20,
+            "packing_distance": 0.9,
+        }
+
+        def build(system, path, values):
+            request = SweepRequest.model_validate(
+                {
+                    **self.create_request((0, path, values)),
+                    "satellites": [system],
+                }
+            )
+            return request.build_designs()
+
+        for design in build(satellite, "instruments.0.cone_angle", [20, 45]):
+            self.assertIsNone(design.problem)
+            self.assertEqual(
+                design.systems[0].instruments[0].field_of_regard,
+                ConicalInstrument(
+                    **scanner | {"cone_angle": design.values[0]}
+                ).field_of_regard,
+            )
+        for path, values in (
+            ("orbit.mean_altitude", [800e3, 1200e3]),
+            ("min_elevation_angle", [20, 40]),
+        ):
+            designs = build(streets, path, values)
+            self.assertEqual([d.problem for d in designs], [None, None])
+            widths = [design.systems[0].swath_width for design in designs]
+            self.assertGreater(abs(widths[1] - widths[0]), 1e5)
+        # a field of regard that is given stays, so a cone may be outside of it
+        scanner["field_of_regard"] = 50
+        valid, outside = build(satellite, "instruments.0.cone_angle", [20, 45])
+        self.assertIsNone(valid.problem)
+        self.assertIn("outside its field of regard", outside.problem)
+
+    def test_properties_not_set(self):
+        # nested in others that are not set, or in default instruments
+        self.fleet.communications = None
+        for path, value, get in (
+            (
+                "communications.generation.rate",
+                5e6,
+                lambda s: s.communications.generation.rate,
+            ),
+            (
+                "instruments.0.field_of_regard",
+                40,
+                lambda s: s.instruments[0].field_of_regard,
+            ),
+        ):
+            request = self.create_request((0, path, [value]))
+            del request["satellites"][0]["instruments"]
+            design = SweepRequest.model_validate(request).build_designs()[0]
+            self.assertIsNone(design.problem)
+            self.assertEqual(get(design.systems[0]), value)
+        self.assert_invalid(
+            "communications.generatio: Extra inputs are not permitted",
+            (0, "communications.generatio.rate", [1]),
+        )
 
     def test_designs_not_valid(self):
         result = self.sweep((0, "number_planes", [2, 5]))
