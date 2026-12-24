@@ -38,7 +38,7 @@ MAX_POINTS = int(_env_number("TATC_MAX_POINTS", 100_000))
 MAX_CELLS = int(_env_number("TATC_MAX_CELLS", 100_000))
 
 # maximum number of candidate points or cells generated before clipping them
-# to a mask (a Fibonacci lattice always covers the globe, and an equally
+# to a mask (a Fibonacci lattice counts over the whole globe, and an equally
 # spaced grid covers the bounds of the mask), which bounds the memory and
 # time of generation even when few candidates fall within the mask
 MAX_GRID_CANDIDATES = 5_000_000

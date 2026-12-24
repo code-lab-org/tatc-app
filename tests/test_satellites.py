@@ -1,7 +1,9 @@
 import unittest
 
 from pydantic import TypeAdapter
+from tatc.catalog import get_entry
 from tatc.schemas import (
+    CircularOrbit,
     GeneralPerturbationsOrbit,
     MOGConstellation,
     Satellite,
@@ -183,6 +185,24 @@ class ValidateSpaceSystemTestCase(TatcTestCase):
                 member = response.json()["members"][0]
                 self.assertEqual(member["orbit_type"], orbit_type)
                 self.assertIsNotNone(member["period"])
+
+    def test_validate_sounders(self):
+        # sounders have no view of targets, so no analysis accepts them
+        orbit = CircularOrbit(altitude=500e3, inclination=45, epoch=EPOCH)
+        for entry in ("mls", "tgrs", "ddmi"):
+            sounder = get_entry(entry).to_satellite(orbit).instruments[0]
+            instrument = sounder.model_dump(mode="json")
+            with self.subTest(instrument=instrument["type"]):
+                response = self.client.post(
+                    "/validate/space-system",
+                    json={
+                        "name": "Sat",
+                        "orbit": ORBITS["circular"],
+                        "instruments": [INSTRUMENTS[0], instrument],
+                    },
+                )
+                self.assertEqual(response.status_code, 422)
+                self.assertIn("carries sounders", response.text)
 
     def test_validate_invalid(self):
         response = self.client.post(

@@ -35,6 +35,10 @@ export function getArcType() {
   return Cesium.ArcType.RHUMB;
 }
 
+// Gets the vertices of the custom region as (closed) [longitude, latitude]
+// pairs. Its edges go the short way around the globe, as they are drawn, so
+// longitudes continue beyond 180 degrees where they cross the antimeridian
+// (but an edge of a whole turn, as of a band of latitude, stays one).
 function getRegionCoordinates() {
   const ellipsoid = viewer.scene.globe.ellipsoid;
   const coordinates = _.map(regionPoints, function(point) {
@@ -44,6 +48,15 @@ function getRegionCoordinates() {
       Cesium.Math.toDegrees(cartographic.latitude)
     ];
   });
+  const longitudes = _.map(coordinates, 0);
+  let turn = 0;
+  for (let i = 1; i < coordinates.length; i++) {
+    const change = longitudes[i] - longitudes[i - 1];
+    if (Math.abs(change) > 180 && Math.abs(change) < 360 - 1e-9) {
+      turn -= 360 * Math.sign(change);
+    }
+    coordinates[i][0] += turn;
+  }
   // close the polygon
   return coordinates.length ? coordinates.concat([coordinates[0]]) : coordinates;
 }
@@ -58,7 +71,9 @@ export function boxPolygon(lonMin, latMin, lonMax, latMax) {
 }
 
 // Gets the mask of the region (a GeoJSON polygon, known shape, country code,
-// or null for global).
+// or null for global). A box whose eastern longitude is less than its western
+// one crosses the antimeridian, drawn (as TAT-C expects) with longitudes beyond
+// 180 degrees.
 export function getRegionMask() {
   const type = $("#region-type").val();
   const latMin = Number($("#region-latitude-min").val());
@@ -68,10 +83,9 @@ export function getRegionMask() {
   } else if (type == "latitude") {
     return boxPolygon(-180, latMin, 180, latMax);
   } else if (type == "latlon") {
-    return boxPolygon(
-      Number($("#region-longitude-min").val()), latMin,
-      Number($("#region-longitude-max").val()), latMax
-    );
+    const lonMin = Number($("#region-longitude-min").val());
+    const lonMax = Number($("#region-longitude-max").val());
+    return boxPolygon(lonMin, latMin, lonMax < lonMin ? lonMax + 360 : lonMax, latMax);
   } else if (type == "global") {
     return null;
   }
@@ -411,10 +425,6 @@ export function setupRegion() {
   $("#region-latitude-min, #region-latitude-max").change(function() {
     $("#region-latitude-min").attr("max", $("#region-latitude-max").val());
     $("#region-latitude-max").attr("min", $("#region-latitude-min").val());
-  });
-  $("#region-longitude-min, #region-longitude-max").change(function() {
-    $("#region-longitude-min").attr("max", $("#region-longitude-max").val());
-    $("#region-longitude-max").attr("min", $("#region-longitude-min").val());
   });
   $("#region-type").change(function() {
     stopMapPick(selectButton);

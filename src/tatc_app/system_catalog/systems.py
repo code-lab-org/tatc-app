@@ -10,7 +10,9 @@ which the CelesTrak catalog (`tatc_app.celestrak.catalog`) obtains from its
 cached group or, for other objects, by narrow queries cached for two hours.
 Only a spacecraft for which CelesTrak has no data (such as a decayed one)
 keeps its cataloged orbit, with a warning. Cataloged instruments are built
-for the GP orbit, as some tailor their fields of view to the orbit.
+for the GP orbit, as some tailor their fields of view to the orbit. Sounders
+(limb sounders, and radio occultation and GNSS reflectometry receivers), whose
+soundings TAT-C analyzes with their own methods, are not carried.
 
 @author: Paul T. Grogan <paul.grogan@asu.edu>
 """
@@ -23,6 +25,8 @@ from typing import Literal
 
 from pydantic import AwareDatetime, BaseModel, Field, model_validator
 from tatc.catalog import (
+    InstrumentClass,
+    InstrumentEntry,
     InstrumentPayload,
     SatelliteSystem,
     Spacecraft,
@@ -45,6 +49,13 @@ MAX_DURATION = timedelta(days=366)
 
 NO_PAYLOAD_ROLES = ("transmitting", "relaying")
 """Roles of systems whose satellites carry no cataloged instruments."""
+
+SOUNDERS = (
+    InstrumentClass.LIMB,
+    InstrumentClass.OCCULTATION,
+    InstrumentClass.REFLECTOMETRY,
+)
+"""Classes of instruments whose soundings TAT-C analyzes with other methods."""
 
 
 class CatalogInstrument(BaseModel):
@@ -169,13 +180,26 @@ class CatalogBuildResult(BaseModel):
     warnings: list[str] = Field([], description="What the satellites do not model.")
 
 
+def is_analyzable(entry: InstrumentEntry) -> bool:
+    """
+    Checks whether an entry of the instrument catalog has views of
+    instruments to analyze (not soundings).
+    """
+    return entry.instrument_class not in SOUNDERS
+
+
 def _get_references(system: SatelliteSystem, spacecraft: Spacecraft) -> list[str]:
     """
-    Gets the identifiers of the cataloged instruments a spacecraft carries.
+    Gets the identifiers of the cataloged instruments a spacecraft carries,
+    other than sounders.
     """
     if system.role in NO_PAYLOAD_ROLES:
         return []
-    return system.get_payload_references(spacecraft.id)
+    return [
+        reference
+        for reference in system.get_payload_references(spacecraft.id)
+        if is_analyzable(get_entry(reference))
+    ]
 
 
 def _get_instruments(

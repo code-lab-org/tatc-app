@@ -88,7 +88,8 @@ async def build_catalog_system(
 async def list_catalog_instruments() -> List[CatalogInstrumentEntry]:
     """
     Endpoint to list the instruments of the TAT-C instrument catalog whose
-    views TAT-C analyzes (not limb sounders or radio occultation receivers).
+    views TAT-C analyzes (not limb sounders, or radio occultation or GNSS
+    reflectometry receivers).
 
     Returns:
         List[CatalogInstrumentEntry]: The instruments.

@@ -15,7 +15,7 @@ The TAT-C web application contains four major components:
 
 The web application is configured to support the RabbitMQ Broker and Redis Backend.
 
-The application requires TAT-C version 3.8 and accepts all of its space-domain
+The application requires TAT-C version 3.12 and accepts all of its space-domain
 platforms: satellites and Walker, train, MOG, and streets-of-coverage (SOC)
 constellations, with every orbit type (including two line elements and repeat
 ground track orbits), instrument type (simple, pointed, and conical), and
@@ -66,7 +66,8 @@ without GP elements keep their cataloged orbits, with a warning.
 
 Instruments of the TAT-C instrument catalog can also be added to any
 satellite or constellation: `GET /catalog/instruments` lists the instruments
-whose views TAT-C analyzes (not limb sounders or radio occultation receivers),
+whose views TAT-C analyzes (not limb sounders, or radio occultation or GNSS
+reflectometry receivers, which the application does not analyze),
 and `POST /catalog/instruments/{entry_id}/add` adds a configuration to a
 satellite or constellation. Each configuration is built for the satellite's
 orbit, the analysis time step, and (for scheduled tilts) the analysis period.
@@ -189,7 +190,7 @@ deployment stays responsive. Set these limits for the server:
    an analysis or generation request, whether listed or generated (default:
    `100000` each). Independent of these, a grid may generate at most 5
    million candidate points or cells before it is clipped to its mask (a
-   Fibonacci lattice always covers the globe; an equally spaced grid covers
+   Fibonacci lattice counts over the whole globe; an equally spaced grid, over
    the bounds of its mask).
  * `TATC_MAX_ANALYSIS_DAYS`: maximum duration of an analysis period, in days
    (default: `366`)
