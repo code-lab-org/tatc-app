@@ -20,7 +20,12 @@ from .instruments import (
     get_instrument_entry,
     list_instrument_entries,
 )
-from .networks import CatalogGroundNetwork, list_ground_networks
+from .networks import (
+    CatalogGroundNetwork,
+    CatalogRelay,
+    list_ground_networks,
+    list_relays,
+)
 from .systems import (
     CatalogBuildRequest,
     CatalogBuildResult,
@@ -96,6 +101,18 @@ async def list_catalog_networks() -> List[CatalogGroundNetwork]:
         List[CatalogGroundNetwork]: The networks.
     """
     return await asyncio.to_thread(list_ground_networks)
+
+
+@router.get("/relays", response_model=List[CatalogRelay])
+async def list_catalog_relays() -> List[CatalogRelay]:
+    """
+    Endpoint to list the data relays of the TAT-C system catalog (NASA's
+    Tracking and Data Relay Satellites), for latency analyses.
+
+    Returns:
+        List[CatalogRelay]: The relays.
+    """
+    return await asyncio.to_thread(list_relays)
 
 
 @router.get("/instruments", response_model=List[CatalogInstrumentEntry])

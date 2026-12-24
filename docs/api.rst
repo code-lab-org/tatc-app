@@ -80,7 +80,7 @@ A coverage, coincidence, or latency analysis may also assess event response
 time of the analysis period: the time from the onset of an event at each point
 to the start of its next observation (or coincidence), or none for an event
 that begins during one. In a latency analysis, it is the time to the earliest
-downlink of an observation made since the onset, each made at the time it is
+delivery of an observation made since the onset, each made at the time it is
 ``observed``: a long observation, as by a geostationary satellite, counts once,
 which overestimates its response. Events after the last observation (or
 delivery) of a point are not answered: they count toward the shares of events,
@@ -132,6 +132,22 @@ animation.
 Data Latency
 ^^^^^^^^^^^^
 
+A latency analysis finds the time from each observation to its first downlink:
+at one of the ``stations``, through one of the ``relays``, or, with
+``crosslinks``, by any satellite of the analysis to which its data can be
+forwarded sooner. Satellites link whenever they have a line of sight, with any
+number of others at once, and data rates are not limited.
+
+An observation made during a contact is downlinked as ``during_contact`` sets,
+by default at the end of the contact. Contacts with geostationary relay
+satellites can last an hour or more, so choose ``immediate`` for data sent in
+real time. A relay satellite is always in contact with the ground, unless its
+relay names ``ground_stations``, which it must then see.
+
+Data are ready to send after ``onboard_processing``, and available after
+``processing`` on the ground, which counts toward the latency and the event
+response (but not the ``downlinked`` time of the observation timeline).
+
 .. autopydantic_model:: tatc_app.latency.schemas.LatencyAnalysisRequest
 
 .. autopydantic_model:: tatc_app.latency.schemas.LatencyAnalysisResult
@@ -139,6 +155,8 @@ Data Latency
 .. autopydantic_model:: tatc_app.analysis.summary.LatencySummary
 
 .. autopydantic_model:: tatc_app.analysis.summary.StationContacts
+
+.. autopydantic_model:: tatc_app.analysis.summary.DeliveryRoutes
 
 Point Access (Overflight)
 ^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -215,6 +233,8 @@ System and Instrument Catalogs
 .. autopydantic_model:: tatc_app.system_catalog.networks.CatalogStationGroup
 
 .. autopydantic_model:: tatc_app.system_catalog.networks.CatalogStation
+
+.. autopydantic_model:: tatc_app.system_catalog.networks.CatalogRelay
 
 .. autopydantic_model:: tatc_app.system_catalog.instruments.CatalogInstrumentEntry
 

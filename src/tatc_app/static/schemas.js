@@ -378,6 +378,67 @@ export const STATION_FIELDS = [
   { key: "min_access_time", label: "Min. access", type: "duration", unit: "s", min: 0, step: "any", default: 0 }
 ];
 
+// --- Data relays ---
+
+// The longitudes of the satellites of a relay, or null unless each is
+// geosynchronous (as others may be in imported designs).
+export function relayLongitudes(relay) {
+  const longitudes = _.map(relay.satellites, function(satellite) {
+    return satellite.orbit && satellite.orbit.type == "geosynchronous" ? Number(satellite.orbit.longitude) : NaN;
+  });
+  return _.every(longitudes, isFinite) ? longitudes : null;
+}
+
+function relaySatelliteSuffix(longitude) {
+  return " (" + longitude + "°)";
+}
+
+// Sets the longitudes of the satellites of a relay, keeping those it has.
+function setRelayLongitudes(relay, longitudes) {
+  if (_.some(longitudes, function(longitude) { return Math.abs(longitude) > 180; })) {
+    throw new Error("Longitudes are from -180 to 180 degrees.");
+  }
+  relay.satellites = _.map(_.uniq(longitudes), function(longitude) {
+    return _.find(relay.satellites, function(satellite) { return Number(satellite.orbit.longitude) == longitude; }) || {
+      type: "satellite",
+      name: relay.name + relaySatelliteSuffix(longitude),
+      orbit: { type: "geosynchronous", longitude: longitude }
+    };
+  });
+}
+
+// Renames a relay, and those of its satellites named after it.
+export function renameRelay(relay, name) {
+  relay.name = name;
+  _.forEach(relay.satellites, function(satellite) {
+    const suffix = relaySatelliteSuffix(satellite.orbit.longitude);
+    if (_.endsWith(satellite.name, suffix)) {
+      satellite.name = name + suffix;
+    }
+  });
+}
+
+export const RELAY_FIELDS = [
+  { key: "name", label: "Name", type: "text" },
+  _.assign({
+    key: "longitudes", label: "Longitudes of geostationary satellites (separated by commas)", type: "numbers",
+    showIf: relayLongitudes, get: relayLongitudes, set: setRelayLongitudes
+  }, ANGLE),
+  {
+    type: "note", label: "Its satellites have other orbits, which are edited in an exported design file.",
+    showIf: function(relay) { return !relayLongitudes(relay); }
+  },
+  { key: "min_grazing_altitude", label: "Min. grazing altitude", type: "number", unit: "km", scale: 1000, step: "any", default: 100e3, help: "Lowest altitude of the line of sight between a satellite and a relay satellite, such as to clear the atmosphere" },
+  { key: "max_range", label: "Max. range", type: "number", unit: "km", scale: 1000, min: 0, step: "any", optional: true, help: "Blank for no limit" },
+  { key: "min_access_time", label: "Min. access", type: "duration", unit: "s", min: 0, step: "any", default: 0 }
+];
+
+export function createRelay(name) {
+  const relay = _.assign({ name: name, satellites: [] }, createDefault({ fields: RELAY_FIELDS }));
+  setRelayLongitudes(relay, [-120, 0, 120]);
+  return relay;
+}
+
 // --- Values ---
 
 // Parses a duration (seconds, or an ISO 8601 duration such as "PT1H30M").
@@ -451,6 +512,7 @@ function toFormValue(field, value) {
       return Number((value / scale).toPrecision(12));
     case "duration":
       return Number((parseDuration(value) / scale).toPrecision(12));
+    case "numbers":
     case "durations":
       return _.map(_.castArray(value), function(duration) {
         return Number((parseDuration(duration) / scale).toPrecision(12));
@@ -484,6 +546,7 @@ function fromFormValue(field, value) {
         return undefined;
       }
       return field.type == "integer" ? Math.round(Number(value)) : Number(value) * scale;
+    case "numbers":
     case "durations": {
       const numbers = parseNumbers(value);
       if (numbers.length == 0) {
@@ -518,7 +581,7 @@ function fromFormValue(field, value) {
 export function renderFields(container, fields, object, onChange, columns) {
   columns = columns || 2;
   function spanOf(field) {
-    const wide = _.includes(["tle", "omm", "text", "points", "durations"], field.type);
+    const wide = _.includes(["tle", "omm", "text", "points", "numbers", "durations"], field.type);
     return Math.min(field.span || (wide ? columns : field.type == "datetime" && columns >= 4 ? 2 : 1), columns);
   }
   const shown = _.filter(fields, function(field) {
@@ -606,6 +669,9 @@ export function renderFields(container, fields, object, onChange, columns) {
         let converted;
         try {
           converted = fromFormValue(field, input.val());
+          if (field.set && converted !== undefined) {
+            field.set(object, converted);
+          }
         } catch (e) {
           input.addClass("is-invalid");
           feedback.text(e.message).show();
@@ -617,10 +683,10 @@ export function renderFields(container, fields, object, onChange, columns) {
           if (field.optional) {
             _.unset(object, field.key);
           } else {
-            input.val(toFormValue(field, _.get(object, field.key)));
+            input.val(toFormValue(field, field.get ? field.get(object) : _.get(object, field.key)));
             return;
           }
-        } else {
+        } else if (!field.set) {
           _.set(object, field.key, converted);
         }
         onChange(field.key);

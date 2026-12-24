@@ -233,6 +233,9 @@ const RUN_METRICS = {
       { label: "90th percentile latency", value: function(s) { return s.latency && s.latency.p90; }, kind: "duration" },
       { label: "Ground stations", optional: true, value: function(s) { return s.stations && s.stations.length; }, kind: "count" },
       { label: "Contacts", value: function(s) { return s.contacts; }, kind: "count" },
+      { label: "Relays", optional: true, value: function(s) { return s.relays && s.relays.length; }, kind: "count" },
+      { label: "Downlinked through relays", optional: true, value: function(s) { return s.routes && s.routes.relayed; }, kind: "share" },
+      { label: "Downlinked through crosslinks", optional: true, value: function(s) { return s.routes && s.routes.crosslinked; }, kind: "share" },
       { label: "Mean contact duration", value: function(s) { return s.contact_duration; }, kind: "duration" },
       ...RESPONSE_METRICS,
       { label: "Points", value: function(s) { return s.points; }, kind: "count" }

@@ -400,6 +400,67 @@
                   </div>
                 </div>
               </div>
+              <div class="form-group fill-list">
+                <label for="relays">Relays</label>
+                <div class="input-group">
+                  <div class="list-group form-control p-0 overflow-auto" id="relays"></div>
+                  <div class="input-group-append btn-group-vertical" role="group">
+                    <button type="button" class="btn btn-secondary btn-sm" id="relay-add" title="Add a relay of geostationary satellites"><i class="fas fa-plus"></i></button>
+                    <button type="button" class="btn btn-secondary btn-sm" id="relay-edit" title="Edit relay" disabled><i class="fas fa-edit"></i></button>
+                    <button type="button" class="btn btn-secondary btn-sm" id="relay-delete" title="Delete relay" disabled><i class="fas fa-minus"></i></button>
+                    <button type="button" class="btn btn-secondary btn-sm" id="relay-catalog" title="Add NASA's Tracking and Data Relay Satellites (TDRS) from the catalog"><i class="fas fa-book"></i></button>
+                  </div>
+                </div>
+                <div class="small text-muted mt-1" id="relay-status" style="display:none"></div>
+                <div class="small text-muted mt-1" id="relay-note" style="display:none">Relay satellites are always in contact with the ground. Contacts with them can last an hour or more: choose “Immediately” below, or data observed during a contact wait until it ends.</div>
+              </div>
+              <div class="form-group">
+                <div class="form-check">
+                  <input type="checkbox" class="form-check-input" id="crosslinks-enabled">
+                  <label for="crosslinks-enabled" class="form-check-label" title="Data are forwarded between the satellites of the design, to the one that can downlink them first">Crosslinks between satellites</label>
+                </div>
+              </div>
+              <div id="crosslinks-options" style="display:none">
+                <div class="form-group row">
+                  <label for="crosslinks-links" class="col-sm-5 col-form-label">Linked satellites</label>
+                  <div class="col-sm-7">
+                    <select class="form-control" id="crosslinks-links">
+                      <option value="all">All</option>
+                      <option value="intra-plane">In the same orbit plane</option>
+                      <option value="inter-plane">In different orbit planes</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="form-group row">
+                  <label for="crosslinks-altitude" class="col-sm-5 col-form-label" title="Lowest altitude of the line of sight between two satellites, such as to clear the atmosphere">Min. grazing altitude</label>
+                  <div class="input-group col-sm-7">
+                    <input type="number" min="0" step="any" class="form-control" id="crosslinks-altitude" value="100">
+                    <div class="input-group-append"><span class="input-group-text">km</span></div>
+                  </div>
+                </div>
+                <div class="form-group row">
+                  <label for="crosslinks-range" class="col-sm-5 col-form-label">Max. range</label>
+                  <div class="input-group col-sm-7">
+                    <input type="number" min="0" step="any" class="form-control" id="crosslinks-range" placeholder="no limit">
+                    <div class="input-group-append"><span class="input-group-text">km</span></div>
+                  </div>
+                </div>
+                <div class="form-group row">
+                  <label for="crosslinks-time" class="col-sm-5 col-form-label" title="Time to establish a crosslink and transfer data over it">Time of a crosslink</label>
+                  <div class="input-group col-sm-7">
+                    <input type="number" min="0" step="any" class="form-control" id="crosslinks-time" value="0">
+                    <div class="input-group-append"><span class="input-group-text">s</span></div>
+                  </div>
+                </div>
+                <div class="form-group row">
+                  <label for="crosslinks-buffer" class="col-sm-5 col-form-label" title="Time a satellite buffers data it receives before it can send them on">Time between crosslinks</label>
+                  <div class="input-group col-sm-7">
+                    <input type="number" min="0" step="any" class="form-control" id="crosslinks-buffer" value="0">
+                    <div class="input-group-append"><span class="input-group-text">s</span></div>
+                  </div>
+                </div>
+                <p class="small text-muted">Satellites link whenever they have a line of sight, with any number of others at once. The map shows the crosslinks of up to 300 pairs of satellites.</p>
+              </div>
               <div class="form-group row">
                 <label for="latency-contact" class="col-sm-5 col-form-label" title="When an observation made during a contact is downlinked">Downlink during contact</label>
                 <div class="col-sm-7">
@@ -408,6 +469,20 @@
                     <option value="immediate">Immediately</option>
                     <option value="next">At the next contact</option>
                   </select>
+                </div>
+              </div>
+              <div class="form-group row">
+                <label for="latency-onboard" class="col-sm-5 col-form-label" title="Time from an observation until its data are ready to send">Onboard processing</label>
+                <div class="input-group col-sm-7">
+                  <input type="number" min="0" step="any" class="form-control" id="latency-onboard" value="0">
+                  <div class="input-group-append"><span class="input-group-text">min</span></div>
+                </div>
+              </div>
+              <div class="form-group row">
+                <label for="latency-processing" class="col-sm-5 col-form-label" title="Time from a downlink until the data are available, as part of the latency">Ground processing</label>
+                <div class="input-group col-sm-7">
+                  <input type="number" min="0" step="any" class="form-control" id="latency-processing" value="0">
+                  <div class="input-group-append"><span class="input-group-text">min</span></div>
                 </div>
               </div>
             </div>
@@ -920,6 +995,24 @@
           </button>
         </div>
         <div class="modal-body" id="station-fields"></div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-primary" data-dismiss="modal">OK</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Relay -->
+  <div class="modal fade" id="relay-dialog" tabindex="-1" role="dialog" aria-labelledby="relay-dialog-title">
+    <div class="modal-dialog" role="document">
+      <div class="modal-content dark-panel">
+        <div class="modal-header">
+          <h5 class="modal-title" id="relay-dialog-title">Edit Relay</h5>
+          <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+            <span aria-hidden="true">&times;</span>
+          </button>
+        </div>
+        <div class="modal-body" id="relay-fields"></div>
         <div class="modal-footer">
           <button type="button" class="btn btn-primary" data-dismiss="modal">OK</button>
         </div>

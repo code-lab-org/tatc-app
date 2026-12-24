@@ -11,6 +11,20 @@ by `__version__` in `src/tatc_app/__init__.py`.
 
 ### Added
 
+- Latency analyses downlink observations through relays and crosslinks, and
+  include processing times:
+  - Relays (`relays` of requests) of geostationary satellites, such as NASA's
+    Tracking and Data Relay Satellites, which `GET /catalog/relays` gives.
+    An analysis needs a ground station or a relay.
+  - Crosslinks (`crosslinks`) between the satellites of the design, which
+    forward data to the satellite that can downlink them first, for up to
+    `TATC_MAX_LINKED_SATELLITES` satellites (100 by default).
+  - The time to process data onboard before they are sent
+    (`onboardProcessing`), and on the ground (`processing`), which counts
+    toward the latency and event response.
+  - Results give the contacts with each relay, the share of observations
+    downlinked through relays and crosslinks, and the timelines of both, which
+    the map animates.
 - Forms for more of TAT-C's designs of satellites and constellations:
   - Precessing orbits, whose local time of day drifts through the day over a
     period.
@@ -77,6 +91,8 @@ by `__version__` in `src/tatc_app/__init__.py`.
 
 - Regions that reach the South Pole, such as the globe, no longer stop the map
   from rendering.
+- Results are animated when a wide footprint barely crosses the antimeridian,
+  which failed (HTTP 500).
 - The database of saved designs and runs opens again after an earlier release
   of the server has opened it.
 - Regions across the antimeridian: a longitude minimum greater than the maximum

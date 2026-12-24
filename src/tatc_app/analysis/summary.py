@@ -282,10 +282,11 @@ class CoverageSummary(BaseModel):
 
 class StationContacts(BaseModel):
     """
-    Contacts of satellites with a ground station within the analysis period.
+    Contacts of satellites with a ground station (or relay) within the
+    analysis period.
     """
 
-    name: str = Field(..., description="Ground station name.")
+    name: str = Field(..., description="Ground station (or relay) name.")
     contacts: int = Field(..., description="Number of contacts.")
     duration: float = Field(
         ...,
@@ -304,6 +305,40 @@ class StationContacts(BaseModel):
         None,
         description="Mean time (seconds) without a contact between contacts, "
         "if there are any such times.",
+    )
+
+
+class DeliveryRoutes(BaseModel):
+    """
+    How the data of observations reach the ground, of a latency analysis with
+    relays or crosslinks. Data can both cross satellites and be relayed.
+    """
+
+    observations: int = Field(..., description="Number of observations.")
+    downlinked: int = Field(
+        ..., description="Number downlinked within the analysis period."
+    )
+    relayed: Optional[float] = Field(
+        None,
+        description="Share of those downlinked through a relay, if there are any "
+        "relays.",
+    )
+    crosslinked: Optional[float] = Field(
+        None,
+        description="Share of those downlinked by another satellite, with crosslinks.",
+    )
+    mean_hops: Optional[float] = Field(
+        None,
+        description="Mean number of crosslinks that carry the data of an "
+        "observation downlinked by another satellite, if any.",
+    )
+    max_hops: Optional[int] = Field(
+        None, description="Largest number of crosslinks that carry its data."
+    )
+    linked_pairs: Optional[int] = Field(
+        None,
+        description="Number of pairs of satellites with any crosslink, with "
+        "crosslinks.",
     )
 
 
@@ -335,6 +370,13 @@ class LatencySummary(BaseModel):
     )
     stations: Optional[List[StationContacts]] = Field(
         None, description="Contacts with each ground station, in order."
+    )
+    relays: Optional[List[StationContacts]] = Field(
+        None, description="Contacts with each relay, in order, if any."
+    )
+    routes: Optional[DeliveryRoutes] = Field(
+        None,
+        description="How data reach the ground, with relays or crosslinks.",
     )
     event_response: Optional[EventResponseSummary] = Field(
         None,
@@ -758,9 +800,10 @@ def summarize_stations(
     stations: List[str],
     start: datetime,
     end: datetime,
+    by: str = "ground_station",
 ) -> List[StationContacts]:
     """
-    Summarizes the contacts of satellites with each ground station.
+    Summarizes the contacts of satellites with each ground station (or relay).
 
     Args:
         contacts (pandas.DataFrame): The contacts (`ground_station`, `start`,
@@ -768,6 +811,7 @@ def summarize_stations(
         stations (List[str]): The names of the ground stations.
         start (datetime.datetime): The start of the analysis period.
         end (datetime.datetime): The end of the analysis period.
+        by (str): The column of the names (`relay` for relays).
 
     Returns:
         List[StationContacts]: The contacts of each station (in order),
@@ -775,7 +819,7 @@ def summarize_stations(
     """
     rows = {}
     if contacts is not None and not contacts.empty:
-        rows = summarize_contacts(contacts, start, end).to_dict(orient="index")
+        rows = summarize_contacts(contacts, start, end, by).to_dict(orient="index")
     result = []
     for name in stations:
         row = rows.get(name)

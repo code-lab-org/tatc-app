@@ -4,30 +4,45 @@ Task specifications for latency analysis endpoints.
 @author: Paul T. Grogan <paul.grogan@asu.edu>
 """
 
+import functools
 import json
-from datetime import datetime
-from typing import List, Optional
+from datetime import datetime, timedelta
+from typing import List, NamedTuple, Optional, Tuple
 
 import geopandas as gpd
+import numpy as np
+import pandas as pd
 from tatc.analysis import (
+    collect_crosslinks,
     collect_downlinks,
     collect_observations,
+    collect_orbit_track,
+    collect_relay_contacts,
     compute_latencies,
     grid_latencies,
     reduce_latencies,
 )
-from tatc.schemas import GroundStation, Satellite
+from tatc.schemas import Crosslinks, GroundStation, Relay, Satellite
 
 from ..analysis.response import compute_delivery_response, grid_response
-from ..analysis.schemas import EventResponseOptions
+from ..analysis.schemas import EventResponseOptions, get_display_times
 from ..analysis.summary import (
+    DeliveryRoutes,
     Weighting,
     summarize_latency,
     summarize_response,
     summarize_stations,
 )
-from ..analysis.tasks import combine_animation, get_cell_targets, tag, untag
-from ..analysis.timeline import build_timeline
+from ..analysis.tasks import (
+    combine_animation,
+    deserialize_members,
+    get_cell_targets,
+    tag,
+    untag,
+)
+from ..analysis.timeline import Timeline, build_timeline
+from ..analysis.tracks import OrbitTracks, build_member_track
+from ..generation.schemas import TimeGenerator
 from ..utils.serialization import (
     concat,
     empty_frame,
@@ -49,87 +64,299 @@ LATENCY_COLUMNS = [
     "geometry",
 ]
 CONTACT_COLUMNS = ["ground_station", "satellite", "start", "end", "geometry"]
+RELAY_CONTACT_COLUMNS = [
+    "relay",
+    "relay_satellite",
+    "satellite",
+    "start",
+    "end",
+    "geometry",
+]
 
 
-def collect_latencies(
-    points: gpd.GeoDataFrame,
-    satellite: Satellite,
+class Links(NamedTuple):
+    """
+    The links of satellites that carry their data to the ground: `downlinks`
+    to ground stations and through relays (with a `relay`), and `crosslinks`
+    between them (`None` for no crosslinks).
+    """
+
+    downlinks: gpd.GeoDataFrame
+    crosslinks: Optional[gpd.GeoDataFrame]
+
+
+def collect_links(  # pylint: disable=too-many-arguments
+    satellites: List[Satellite],
     stations: List[GroundStation],
     start: datetime,
     end: datetime,
-    during_contact: str = "end",
-) -> tuple:
+    *,
+    relays: Optional[List[Relay]] = None,
+    crosslinks: Optional[Crosslinks] = None,
+) -> Links:
     """
-    Collects the latencies of observations of points by all instruments of a
-    satellite, downlinked to ground stations.
+    Collects the links of satellites with ground stations, relays, and each
+    other.
 
     Args:
-        points (geopandas.GeoDataFrame): The points.
-        satellite (tatc.schemas.Satellite): The satellite.
+        satellites (List[tatc.schemas.Satellite]): The satellites.
         stations (List[tatc.schemas.GroundStation]): The ground stations.
         start (datetime.datetime): The start of the analysis period.
         end (datetime.datetime): The end of the analysis period.
-        during_contact (str): The downlink of observations during a contact.
+        relays (Optional[List[tatc.schemas.Relay]]): The relays, if any.
+        crosslinks (Optional[tatc.schemas.Crosslinks]): The crosslinks between
+            the satellites, if any.
 
     Returns:
-        tuple: The latencies of observations and the downlink contacts.
+        Links: The links.
     """
-    downlinks = collect_downlinks(stations, [satellite], start, end)
-    contacts = (
-        empty_frame(CONTACT_COLUMNS) if downlinks.empty else downlinks[CONTACT_COLUMNS]
+    frames = []
+    if stations:
+        downlinks = collect_downlinks(stations, satellites, start, end)
+        if relays:
+            downlinks = downlinks.assign(relay=None, relay_satellite=None)
+        frames.append(downlinks)
+    if relays:
+        frames.append(collect_relay_contacts(relays, satellites, start, end))
+    found = None
+    if crosslinks is not None:
+        indices = {satellite.name: i for i, satellite in enumerate(satellites)}
+        found = collect_crosslinks(
+            satellites,
+            start,
+            end,
+            links=crosslinks.links,
+            pairs=(
+                None
+                if crosslinks.pairs is None
+                else np.array(
+                    [[indices[name] for name in pair] for pair in crosslinks.pairs],
+                    dtype=int,
+                ).reshape(-1, 2)
+            ),
+            min_grazing_altitude=crosslinks.min_grazing_altitude,
+            max_range=crosslinks.max_range,
+            plane_tolerance=crosslinks.plane_tolerance,
+        )
+    return Links(concat(frames), found)
+
+
+@functools.lru_cache(maxsize=2)
+def _collect_links_cached(  # pylint: disable=too-many-arguments
+    satellites: Tuple[str, ...],
+    stations: Tuple[str, ...],
+    relays: Tuple[str, ...],
+    crosslinks: Optional[str],
+    start: str,
+    end: str,
+) -> Links:
+    """
+    Collects links (see `collect_links`) from JSON serialized objects, keeping
+    the latest: a worker process often analyzes several chunks of points of
+    the same satellites in a row. (The links must not be changed.)
+    """
+    return collect_links(
+        [Satellite.model_validate_json(satellite) for satellite in satellites],
+        [GroundStation.model_validate_json(station) for station in stations],
+        datetime.fromisoformat(start),
+        datetime.fromisoformat(end),
+        relays=[Relay.model_validate_json(relay) for relay in relays],
+        crosslinks=(
+            None if crosslinks is None else Crosslinks.model_validate_json(crosslinks)
+        ),
     )
-    observations = collect_observations(
-        points, [satellite], start, end, instrument_index=None
+
+
+def count_routes(latencies: pd.DataFrame) -> dict:
+    """
+    Counts the observations whose data are downlinked, through relays, and by
+    other satellites.
+
+    Args:
+        latencies (pandas.DataFrame): The latencies of observations (with the
+            `relay` of each downlink, and its `hops`, if any).
+
+    Returns:
+        dict: The numbers of `observations`, those `downlinked`, `relayed`, and
+            `crosslinked`, and the sum (`hops`) and maximum (`max_hops`) of
+            their crosslinks.
+    """
+    downlinked = latencies[latencies["downlinked"].notna()]
+    hops = (
+        downlinked["hops"].astype(int) if "hops" in downlinked else pd.Series(dtype=int)
     )
-    if observations.empty:
-        return empty_frame(LATENCY_COLUMNS), contacts
-    latencies = compute_latencies(
-        observations, downlinks, during_contact=during_contact
+    return {
+        "observations": len(latencies),
+        "downlinked": len(downlinked),
+        "relayed": (
+            int(downlinked["relay"].notna().sum()) if "relay" in downlinked else 0
+        ),
+        "crosslinked": int((hops > 0).sum()),
+        "hops": int(hops.sum()),
+        "max_hops": int(hops.max()) if len(hops) else 0,
+    }
+
+
+def summarize_routes(
+    counts: List[dict], relays: bool, crosslinks: Optional[Timeline]
+) -> Optional[DeliveryRoutes]:
+    """
+    Summarizes how data reach the ground.
+
+    Args:
+        counts (List[dict]): The counts of observations (see `count_routes`).
+        relays (bool): `True`, if there are relays.
+        crosslinks (Optional[Timeline]): The crosslinks, or `None` without
+            crosslinks.
+
+    Returns:
+        Optional[DeliveryRoutes]: The summary, or `None` without relays or
+            crosslinks.
+    """
+    if not relays and crosslinks is None:
+        return None
+
+    def total(key: str) -> int:
+        return sum(count[key] for count in counts)
+
+    def share(key: str) -> Optional[float]:
+        return total(key) / total("downlinked") if total("downlinked") else None
+
+    routes = DeliveryRoutes(
+        observations=total("observations"), downlinked=total("downlinked")
     )
-    return latencies[LATENCY_COLUMNS], contacts
+    if relays:
+        routes.relayed = share("relayed")
+    if crosslinks is not None:
+        routes.crosslinked = share("crosslinked")
+        routes.linked_pairs = len(set(zip(crosslinks.target, crosslinks.member)))
+        if total("crosslinked"):
+            routes.mean_hops = total("hops") / total("crosslinked")
+            routes.max_hops = max(count["max_hops"] for count in counts)
+    return routes
 
 
 @app.task
-def collect_latencies_task(
+def collect_latencies_task(  # pylint: disable=too-many-arguments,too-many-locals
     points: str,
-    satellite: str,
+    satellites: list,
     stations: list,
     start: str,
     end: str,
     during_contact: str,
     include_contacts: bool,
+    *,
+    relays: Optional[list] = None,
+    crosslinks: Optional[str] = None,
+    onboard_processing: float = 0,
+    processing: float = 0,
 ) -> dict:
     """
-    Task to collect latencies of observations of a chunk of points by one
-    satellite.
+    Task to collect latencies of observations of a chunk of points by
+    satellites: one, or, with crosslinks (as each may downlink the data of
+    any other), all of them.
 
     Args:
         points (str): GeoJSON serialized points.
-        satellite (str): JSON serialized :class:`tatc.schemas.Satellite` object.
+        satellites (list): List of JSON serialized :class:`tatc.schemas.Satellite` objects.
         stations (list): List of JSON serialized :class:`tatc.schemas.GroundStation` objects.
         start (str): ISO 8601 serialized start time.
         end (str): ISO 8601 serialized end time.
         during_contact (str): The downlink of observations during a contact.
-        include_contacts (bool): `True`, to include downlink contacts.
+        include_contacts (bool): `True`, to include contacts and crosslinks.
+        relays (Optional[list]): List of JSON serialized :class:`tatc.schemas.Relay` objects.
+        crosslinks (Optional[str]): JSON serialized
+            :class:`tatc.schemas.Crosslinks` object, or `None` for none.
+        onboard_processing (float): The time (seconds) from an observation
+            until its data are ready to send.
+        processing (float): The time (seconds) from a downlink until the data
+            are available.
 
     Returns:
-        dict: Tagged (`lat`) GeoJSON serialized latencies and contacts.
+        dict: Tagged (`lat`) GeoJSON serialized `latencies` of observations,
+            their `routes` (see `count_routes`), and (if included) GeoJSON
+            serialized `contacts` with ground stations and `relay_contacts`,
+            and the JSON serialized timeline of `crosslinks`.
     """
-    latencies, contacts = collect_latencies(
-        from_geojson(points),
-        Satellite.model_validate_json(satellite),
-        [GroundStation.model_validate_json(station) for station in stations],
-        datetime.fromisoformat(start),
-        datetime.fromisoformat(end),
-        during_contact,
+    links = _collect_links_cached(
+        tuple(satellites),
+        tuple(stations),
+        tuple(relays or []),
+        crosslinks,
+        start,
+        end,
     )
-    return tag(
-        "lat",
-        {
-            "latencies": to_geojson(latencies),
-            "contacts": to_geojson(contacts) if include_contacts else None,
-        },
+    members = deserialize_members(satellites)
+    period = (datetime.fromisoformat(start), datetime.fromisoformat(end))
+    observations = collect_observations(
+        from_geojson(points), members, *period, instrument_index=None
     )
+    options = (
+        Crosslinks()
+        if crosslinks is None
+        else Crosslinks.model_validate_json(crosslinks)
+    )
+    latencies = compute_latencies(
+        observations,
+        links.downlinks,
+        during_contact=during_contact,
+        onboard_processing=timedelta(seconds=onboard_processing),
+        processing=timedelta(seconds=processing),
+        crosslinks=links.crosslinks,
+        crosslink_time=options.crosslink_time,
+        buffer_time=options.buffer_time,
+    )
+    data = {
+        "latencies": to_geojson(
+            empty_frame(LATENCY_COLUMNS)
+            if latencies.empty
+            else latencies[LATENCY_COLUMNS]
+        ),
+        "routes": count_routes(latencies),
+    }
+    if include_contacts:
+        contacts = links.downlinks
+        if relays:
+            relayed = contacts["relay"].notna()
+            data["relay_contacts"] = to_geojson(
+                contacts.loc[relayed, RELAY_CONTACT_COLUMNS]
+            )
+            contacts = contacts[~relayed]
+        data["contacts"] = to_geojson(contacts[CONTACT_COLUMNS])
+        if links.crosslinks is not None:
+            names = [member.name for member in members]
+            data["crosslinks"] = build_timeline(
+                links.crosslinks,
+                period[0],
+                names,
+                names,
+                target_column="crosslink_satellite",
+            ).model_dump_json()
+    return tag("lat", data)
+
+
+@app.task
+def collect_relay_track_task(satellite: str, display: dict, epoch: str) -> dict:
+    """
+    Task to collect the orbit track of a relay satellite to animate results.
+
+    Args:
+        satellite (str): JSON serialized :class:`tatc.schemas.Satellite` object.
+        display (dict): JSON serialized `TimeGenerator` of the display times.
+        epoch (str): ISO 8601 serialized reference time.
+
+    Returns:
+        dict: Tagged (`relay`) JSON serialized `MemberTrack` (without
+            instruments).
+    """
+    relay = Satellite.model_validate_json(satellite)
+    times = get_display_times(TimeGenerator.model_validate(display))
+    track = build_member_track(
+        [collect_orbit_track(relay, times, 0)], datetime.fromisoformat(epoch)
+    )
+    track.name = relay.name
+    track.instruments = []
+    return tag("relay", track.model_dump_json())
 
 
 def compute_latency(  # pylint: disable=too-many-arguments
@@ -175,7 +402,11 @@ def compute_latency(  # pylint: disable=too-many-arguments
     )
     if event_response is not None:
         deadline = event_response.deadline
-        reduced = compute_delivery_response(latencies, reduced, epoch, end, deadline)
+        # (data are delivered after any processing on the ground)
+        delivered = latencies.assign(
+            downlinked=latencies["observed"] + latencies["latency"]
+        )
+        reduced = compute_delivery_response(delivered, reduced, epoch, end, deadline)
         gridded = grid_response(reduced, gridded, cell_targets)
         summary.event_response = summarize_response(reduced, weighting, deadline)
     return {
@@ -203,7 +434,7 @@ def compute_latency(  # pylint: disable=too-many-arguments
 
 
 @app.task
-def combine_latency_task(
+def combine_latency_task(  # pylint: disable=too-many-arguments,too-many-locals
     results: list,
     points: str,
     cells: str,
@@ -213,6 +444,7 @@ def combine_latency_task(
     colors: dict,
     weighting: str,
     event_response: Optional[dict] = None,
+    relays: Optional[list] = None,
 ) -> str:
     """
     Task to combine latencies of observations into latency statistics.
@@ -229,6 +461,7 @@ def combine_latency_task(
             `Weighting`).
         event_response (Optional[dict]): JSON serialized
             `EventResponseOptions`, or `None` to skip event response.
+        relays (Optional[list]): List of JSON serialized :class:`tatc.schemas.Relay` objects.
 
     Returns:
         str: JSON serialized `LatencyAnalysisResult`.
@@ -247,28 +480,70 @@ def combine_latency_task(
     contacts = concat(
         from_geojson(d["contacts"], datetimes=["start", "end"], columns=CONTACT_COLUMNS)
         for d in data
-        if d["contacts"] is not None
+        if "contacts" in d
     )
-    return to_response_json(
-        LatencyAnalysisResult(
-            **compute_latency(
-                latencies,
-                contacts,
-                from_geojson(points),
-                from_geojson(cells, columns=["cell_id", "geometry"]),
-                [GroundStation.model_validate_json(station) for station in stations],
-                animation.epoch,
-                datetime.fromisoformat(end),
-                animation.members,
-                Weighting(weighting),
-                (
-                    None
-                    if event_response is None
-                    else EventResponseOptions.model_validate(event_response)
-                ),
+    result = LatencyAnalysisResult(
+        **compute_latency(
+            latencies,
+            contacts,
+            from_geojson(points),
+            from_geojson(cells, columns=["cell_id", "geometry"]),
+            [GroundStation.model_validate_json(station) for station in stations],
+            animation.epoch,
+            datetime.fromisoformat(end),
+            animation.members,
+            Weighting(weighting),
+            (
+                None
+                if event_response is None
+                else EventResponseOptions.model_validate(event_response)
             ),
-            tracks=animation.tracks,
-            colors=animation.colors,
-            tatc_version=animation.tatc_version,
-        )
+        ),
+        tracks=animation.tracks,
+        colors=animation.colors,
+        tatc_version=animation.tatc_version,
     )
+    # with crosslinks, one task collects those of every satellite
+    result.crosslinks = next(
+        (
+            Timeline.model_validate_json(d["crosslinks"])
+            for d in data
+            if "crosslinks" in d
+        ),
+        None,
+    )
+    if relays:
+        relay_contacts = concat(
+            from_geojson(
+                d["relay_contacts"],
+                datetimes=["start", "end"],
+                columns=RELAY_CONTACT_COLUMNS,
+            )
+            for d in data
+            if "relay_contacts" in d
+        )
+        relays = [Relay.model_validate_json(relay) for relay in relays]
+        result.relay_contacts = build_timeline(
+            relay_contacts,
+            animation.epoch,
+            [satellite.name for relay in relays for satellite in relay.satellites],
+            animation.members,
+            target_column="relay_satellite",
+        )
+        result.relay_tracks = OrbitTracks.model_validate(
+            {
+                "epoch": animation.epoch,
+                "tracks": [json.loads(track) for track in untag(results, "relay")],
+            }
+        )
+        result.summary.relays = summarize_stations(
+            relay_contacts,
+            [relay.name for relay in relays],
+            animation.epoch,
+            datetime.fromisoformat(end),
+            by="relay",
+        )
+    result.summary.routes = summarize_routes(
+        [d["routes"] for d in data], bool(relays), result.crosslinks
+    )
+    return to_response_json(result)

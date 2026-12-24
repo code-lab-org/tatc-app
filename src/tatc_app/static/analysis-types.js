@@ -120,6 +120,77 @@ function readEventResponse() {
   };
 }
 
+// Reads a non-negative number input, scaled to SI units (blank for none, or
+// for a default).
+function readAmount(selector, name, scale, blank) {
+  const value = optionalNumber(selector);
+  if (value === null) {
+    return blank;
+  }
+  if (!(value >= 0)) {
+    throw new InputError("The " + name + " must not be negative.");
+  }
+  return value * scale;
+}
+
+// Reads the options of crosslinks, or null for none.
+function readCrosslinks() {
+  if (!$("#crosslinks-enabled").is(":checked")) {
+    return null;
+  }
+  const range = readAmount("#crosslinks-range", "maximum range", 1000, null);
+  if (range === 0) {
+    throw new InputError("The maximum range must be positive (or blank).");
+  }
+  return {
+    links: $("#crosslinks-links").val(),
+    min_grazing_altitude: readAmount("#crosslinks-altitude", "minimum grazing altitude", 1000, 0),
+    max_range: range,
+    crosslink_time: readAmount("#crosslinks-time", "time of a crosslink", 1, 0),
+    buffer_time: readAmount("#crosslinks-buffer", "time between crosslinks", 1, 0)
+  };
+}
+
+// Sets the inputs of crosslinks from their options (none to turn them off).
+function writeCrosslinks(crosslinks) {
+  $("#crosslinks-enabled").prop("checked", Boolean(crosslinks));
+  $("#crosslinks-options").toggle(Boolean(crosslinks));
+  if (!crosslinks) {
+    return;
+  }
+  $("#crosslinks-links").val(crosslinks.links || "all");
+  $("#crosslinks-altitude").val(inputNumber((crosslinks.min_grazing_altitude || 0) / 1000));
+  $("#crosslinks-range").val(crosslinks.max_range ? inputNumber(crosslinks.max_range / 1000) : "");
+  $("#crosslinks-time").val(inputNumber(crosslinks.crosslink_time || 0));
+  $("#crosslinks-buffer").val(inputNumber(crosslinks.buffer_time || 0));
+}
+
+// The rows of a CSV file of a timeline of links between satellites (its
+// members) and targets.
+function timelineRows(timeline) {
+  const epoch = new Date(timeline.epoch).getTime();
+  return _.map(timeline.start, function(start, k) {
+    const end = timeline.end[k];
+    return [
+      timeline.members[timeline.member[k]],
+      timeline.targets[timeline.target[k]],
+      new Date(epoch + start * 1000).toISOString(),
+      end === null ? "" : new Date(epoch + end * 1000).toISOString(),
+      end === null ? "" : (end - start).toFixed(1)
+    ];
+  });
+}
+
+// The CSV file of a timeline of links, or none without it.
+function timelineExtras(timeline, label, filename, target) {
+  return timeline ? [{
+    label: label,
+    filename: filename,
+    columns: ["satellite", target, "start", "end", "duration_s"],
+    rows: timelineRows(timeline)
+  }] : [];
+}
+
 // Sets the inputs of event response from its options (none to turn it off).
 function writeEventResponse(eventResponse) {
   $("#event-response-enabled").prop("checked", Boolean(eventResponse));
@@ -479,19 +550,23 @@ export const ANALYSES = {
   },
   latency: {
     label: "Data Latency (Ground Stations)",
-    description: "Latency from the observation of each point to its downlink at a ground station. " +
-      "Animates contacts with ground stations and observations awaiting downlink.",
+    description: "Latency from the observation of each point to its downlink at a ground station, directly or " +
+      "through relays and crosslinks. Animates these links and observations awaiting downlink.",
     region: true,
     grid: true,
     targetLayer: true,
     endpoint: "/analyze/latency",
     readInputs: function(base) {
-      if (design.stations.length == 0) {
-        throw new InputError("Add at least one ground station.");
+      if (design.stations.length == 0 && design.relays.length == 0) {
+        throw new InputError("Add at least one ground station or relay.");
       }
       return _.assign(base, readGrid(), {
         stations: design.stations,
+        relays: design.relays,
+        crosslinks: readCrosslinks(),
         during_contact: $("#latency-contact").val(),
+        onboard_processing: readAmount("#latency-onboard", "onboard processing time", 60, 0),
+        processing: readAmount("#latency-processing", "ground processing time", 60, 0),
         event_response: readEventResponse()
       });
     },
@@ -499,13 +574,14 @@ export const ANALYSES = {
       if (request.during_contact) {
         $("#latency-contact").val(request.during_contact);
       }
+      writeCrosslinks(request.crosslinks);
+      $("#latency-onboard").val(inputNumber((request.onboard_processing || 0) / 60));
+      $("#latency-processing").val(inputNumber((request.processing || 0) / 60));
       writeEventResponse(request.event_response);
     },
     showData: function(analysis, onCompare) {
       const result = analysis.result;
-      const contacts = result.contacts;
       const eventResponse = result.summary && result.summary.event_response;
-      const epoch = new Date(contacts.epoch).getTime();
       showResultsTable({
         title: "Data Latency Statistics",
         columns: pointColumns("latency").concat(
@@ -526,21 +602,11 @@ export const ANALYSES = {
           rows: _.map(result.summary.stations, function(s) {
             return [s.name, s.contacts, s.duration, s.mean_duration, s.mean_gap, s.longest_gap];
           })
-        }] : []).concat([{
-          label: "Contacts CSV",
-          filename: "latency-contacts.csv",
-          columns: ["satellite", "ground_station", "start", "end", "duration_s"],
-          rows: _.map(contacts.start, function(start, k) {
-            const end = contacts.end[k];
-            return [
-              contacts.members[contacts.member[k]],
-              contacts.targets[contacts.target[k]],
-              new Date(epoch + start * 1000).toISOString(),
-              end === null ? "" : new Date(epoch + end * 1000).toISOString(),
-              end === null ? "" : (end - start).toFixed(1)
-            ];
-          })
-        }])
+        }] : []).concat(
+          timelineExtras(result.contacts, "Contacts CSV", "latency-contacts.csv", "ground_station"),
+          timelineExtras(result.relay_contacts, "Relay contacts CSV", "latency-relay-contacts.csv", "relay_satellite"),
+          timelineExtras(result.crosslinks, "Crosslinks CSV", "latency-crosslinks.csv", "crosslink_satellite")
+        )
       });
     }
   },

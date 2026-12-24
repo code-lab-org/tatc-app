@@ -1,6 +1,6 @@
 from pydantic import TypeAdapter
 from tatc.catalog import get_system
-from tatc.schemas import GroundStation, Satellite
+from tatc.schemas import GroundStation, Relay, Satellite
 
 from tatc_app.celestrak.catalog import CelestrakCatalog, get_catalog
 from tatc_app.satellites import SpaceSystemInput
@@ -47,6 +47,21 @@ class SystemCatalogTestCase(TatcTestCase):
         )
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()
+
+    def test_list_relays(self):
+        response = self.client.get("/catalog/relays")
+        self.assertEqual(response.status_code, 200, response.text)
+        (tdrs,) = response.json()
+        self.assertEqual(tdrs["id"], "tdrs")
+        self.assertEqual(tdrs["relay"]["name"], "TDRS")
+        # those in service, at their longitudes
+        relay = Relay.model_validate(tdrs["relay"])
+        expected = get_system("tdrs").build_relay()
+        self.assertEqual(
+            [(s.name, s.orbit.longitude) for s in relay.satellites],
+            [(s.name, s.orbit.longitude) for s in expected.satellites],
+        )
+        self.assertTrue(relay.satellites)
 
     def test_list_networks(self):
         response = self.client.get("/catalog/networks")

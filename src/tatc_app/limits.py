@@ -50,6 +50,10 @@ MAX_TRACK_POSITIONS = int(_env_number("TATC_MAX_TRACK_POSITIONS", 200_000))
 # maximum duration of the analysis period
 MAX_ANALYSIS_DURATION = timedelta(days=_env_number("TATC_MAX_ANALYSIS_DAYS", 366))
 
+# maximum number of satellites of a latency analysis with crosslinks (whose
+# pairs grow with its square), and of its relay satellites
+MAX_LINKED_SATELLITES = int(_env_number("TATC_MAX_LINKED_SATELLITES", 100))
+
 # maximum number of analyses each user may have running at once (0 for no limit)
 MAX_ACTIVE_ANALYSES = int(_env_number("TATC_MAX_ACTIVE_ANALYSES", 3))
 

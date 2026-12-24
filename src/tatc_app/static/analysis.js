@@ -559,6 +559,9 @@ export function setupAnalysis() {
   $("#sufficiency-enabled").change(function() {
     $("#sufficiency-options").toggle($(this).is(":checked"));
   });
+  $("#crosslinks-enabled").change(function() {
+    $("#crosslinks-options").toggle($(this).is(":checked"));
+  });
   $("#event-response-enabled").change(function() {
     $("#event-response-options").toggle($(this).is(":checked"));
   });

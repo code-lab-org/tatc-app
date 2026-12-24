@@ -73,7 +73,8 @@ def _join_antimeridian(polygons: Sequence[Polygon]) -> List[Polygon]:
     longitudes continue past -180), as edges along the antimeridian would
     no longer coincide when drawn with geodesics. The vertices TAT-C added
     at the antimeridian (on straight longitude/latitude lines, which kink
-    geodesics) are removed.
+    geodesics) are removed, except those of slivers with nothing else to
+    draw (of a footprint that barely crosses it).
     """
     if not (
         any(_touches_antimeridian(p, 1) for p in polygons)
@@ -89,10 +90,13 @@ def _join_antimeridian(polygons: Sequence[Polygon]) -> List[Polygon]:
 
     results = []
     for polygon in polygon_parts(joined):
-        cleaned = Polygon(
-            ring(polygon.exterior.coords),
-            [ring(interior.coords) for interior in polygon.interiors],
-        )
+        exterior, *interiors = [
+            ring(r.coords) for r in (polygon.exterior, *polygon.interiors)
+        ]
+        if len(set(exterior)) < 3:
+            results.append(polygon)
+            continue
+        cleaned = Polygon(exterior, [r for r in interiors if len(set(r)) >= 3])
         results.append(cleaned if cleaned.is_valid else polygon)
     return results
 

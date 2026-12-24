@@ -37,7 +37,8 @@ tasks and visualized with animated results (CZML) in the GUI:
    analysis period, its observations and revisit, and optionally coincident swaths: the areas
    two satellites observe in common within a time difference.
  * Data latency (`/analyze/latency`): latency to downlink observations at ground stations,
-   and the contacts with each station.
+   directly or through relay satellites and crosslinks between satellites, with any time to
+   process data onboard and on the ground, and the contacts with each station and relay.
  * Point access (`/analyze/overflight`): access windows of satellites to target points.
 
 Coverage, coincidence, and latency analyses optionally assess event response:
@@ -74,7 +75,8 @@ without GP elements keep their cataloged orbits, with a warning.
 `GET /catalog/networks` lists the ground station networks of the catalog (NASA's
 Near Earth Network, NOAA's stations, and those of commercial services), whose
 stations can be added to latency analyses. NASA's Space Network is left out, as
-its terminals receive data through relay satellites.
+its terminals receive data through relay satellites: `GET /catalog/relays` lists
+those of the catalog (NASA's Tracking and Data Relay Satellites) as relays.
 
 Instruments of the TAT-C instrument catalog can also be added to any
 satellite or constellation: `GET /catalog/instruments` lists the instruments
@@ -110,6 +112,7 @@ and response bodies.
 | `POST /validate/space-system` | Validate a satellite or constellation and summarize its members |
 | `GET /catalog/systems`, `POST /catalog/systems/{system_id}/build` | List and build satellite systems of the TAT-C system catalog |
 | `GET /catalog/networks` | List ground station networks of the TAT-C system catalog, with their stations |
+| `GET /catalog/relays` | List data relays of the TAT-C system catalog |
 | `GET /catalog/instruments`, `POST /catalog/instruments/{entry_id}/add` | List and add instruments of the TAT-C instrument catalog |
 | `GET /celestrak/search` | Search CelesTrak for orbital elements by name or catalog number |
 | `GET /cesium/token` | Get the Cesium access token of the GUI |
@@ -211,6 +214,9 @@ deployment stays responsive. Set these limits for the server:
  * `TATC_MAX_TRACK_POSITIONS`: maximum number of positions of an orbit or
    ground track request: its member satellites times its sample times
    (default: `200000`)
+ * `TATC_MAX_LINKED_SATELLITES`: maximum number of satellites of a latency
+   analysis with crosslinks, whose pairs grow with its square, and of its
+   relay satellites (default: `100` each)
  * `TATC_MAX_ACTIVE_ANALYSES`: maximum number of analyses (including orbit
    and ground tracks) each user may have
    running at once (default: `3`; `0` for no limit). Further analyses are

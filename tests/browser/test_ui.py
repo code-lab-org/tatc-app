@@ -120,6 +120,49 @@ def test_station_catalog(page):
     assert all(station["name"] in summary for station in added)
 
 
+def test_relays_and_crosslinks(page):
+    open_analysis_tab(page, "latency")
+    relays = "() => tatc.design.relays"
+    # relays of the catalog are added once
+    page.click("#relay-catalog")
+    page.wait_for_selector("#relays .list-group-item")
+    assert "Added TDRS" in page.inner_text("#relay-status")
+    (tdrs,) = page.evaluate(relays)
+    page.click("#relay-catalog")
+    wait_for_requests(page)
+    assert "already" in page.inner_text("#relay-status")
+    assert page.evaluate(relays) == [tdrs]
+    # a relay is edited by the longitudes of its satellites
+    page.click("#relay-add")
+    wait_for_dialog(page, "#relay-dialog")
+    longitudes = page.get_by_label("Longitudes")
+    longitudes.fill("200")
+    longitudes.dispatch_event("change")
+    assert "Longitudes are from -180 to 180" in page.inner_text("#relay-fields")
+    longitudes.fill("-30, 90")
+    longitudes.dispatch_event("change")
+    name = page.locator("#relay-fields").get_by_label("Name", exact=True)
+    name.fill("Pair")
+    name.dispatch_event("change")
+    close_dialog(page, "#relay-dialog")
+    relay = page.evaluate(relays)[1]
+    assert relay["name"] == "Pair"
+    assert [s["name"] for s in relay["satellites"]] == ["Pair (-30°)", "Pair (90°)"]
+    assert [s["orbit"]["longitude"] for s in relay["satellites"]] == [-30, 90]
+    # relays are kept with the design
+    page.reload()
+    page.wait_for_function("window.tatc && tatc.design.relays.length == 2")
+    open_analysis_tab(page, "latency")
+    page.select_option("#latency-contact", "immediate")
+    set_checked(page, "#crosslinks-enabled")
+    assert run_analysis(page) == ""
+    summary = show_results(page)["summary"]
+    assert "Relay contacts" in summary
+    assert "Through relays" in summary
+    # (the design has one satellite)
+    assert "no satellites have a crosslink" in summary
+
+
 def test_station_and_region_dialogs(page):
     open_analysis_tab(page, "latency")
     page.click("#station-add")
