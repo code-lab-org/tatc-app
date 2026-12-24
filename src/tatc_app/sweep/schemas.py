@@ -60,8 +60,10 @@ class SweepParameter(CamelModel):
         ge=0,
         description="Index (in `satellites`) of the satellite or constellation.",
     )
+    # (`_` is not last in the pattern's sets, where the documentation would read
+    # it as a link)
     path: Annotated[
-        str, StringConstraints(pattern=r"^[a-z][a-z0-9_]*(\.([a-z][a-z0-9_]*|\d+))*$")
+        str, StringConstraints(pattern=r"^[a-z][a-z_0-9]*(\.([a-z][a-z_0-9]*|\d+))*$")
     ] = Field(
         ...,
         description="Path of the property in its schema, with the names of "
