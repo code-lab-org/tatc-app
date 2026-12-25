@@ -33,6 +33,7 @@ class AnalysisType(str, Enum):
     soundings = "soundings"
     sweep = "sweep"
     tasking = "tasking"
+    matchups = "matchups"
 
 
 def check_size(*values: Any) -> None:

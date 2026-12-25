@@ -970,6 +970,40 @@ function fromFormValue(field, value) {
 // columns). Consecutive fields of a `group` (such as a minimum and maximum)
 // share a row: a group that does not fit in the rest of a row starts the next.
 // Calls `onChange(key)` after each change is written to the object.
+// An aircraft that flies through waypoints, and a weather radar, of matchup
+// analyses (`design.platforms`).
+export const AIRCRAFT_FIELDS = [
+  { key: "name", label: "Name", type: "text", default: "Aircraft" },
+  { key: "waypoints", label: "Waypoints (latitude, longitude; one a line)", type: "points", default: [
+    { latitude: 34.63, longitude: -118.08 }, { latitude: 36.61, longitude: -97.49 }
+  ] },
+  { key: "start", label: "Takeoff, after the start of the analysis", type: "number", unit: "h", min: 0, step: "any", default: 12 },
+  { key: "ground_speed", label: "Ground speed", type: "number", unit: "km/h", scale: 1 / 3.6, min: 0, step: "any", default: 200 },
+  { key: "altitude", label: "Altitude", type: "number", unit: "km", scale: 1000, min: 0, step: "any", default: 20000 },
+  { key: "swath_width", label: "Swath width", type: "number", unit: "km", scale: 1000, min: 0, step: "any", default: 10000, help: "Width of the ground it measures along its path: it passes the sites within half of it" },
+  { type: "note", label: "Flies the shortest path between waypoints at a constant speed." }
+];
+export const RADAR_FIELDS = [
+  { key: "name", label: "Name", type: "text", default: "Radar" },
+  _.assign({ key: "latitude", label: "Latitude", type: "number", min: -90, max: 90, default: 33.29 }, ANGLE),
+  _.assign({ key: "longitude", label: "Longitude", type: "number", min: -180, max: 180, default: -111.67 }, ANGLE),
+  { key: "elevation", label: "Ground elevation (above the ellipsoid)", type: "number", unit: "m", step: "any", default: 0 },
+  { key: "height", label: "Height of the antenna", type: "number", unit: "m", min: 0, step: "any", default: 20 },
+  { key: "max_range", label: "Max. range", type: "number", unit: "km", scale: 1000, min: 0, step: "any", default: 460e3 },
+  _.assign({ key: "beam_width", label: "Beam width", type: "number", min: 0, max: 180, default: 0.95 }, ANGLE),
+  _.assign({ key: "min_elevation_angle", label: "Lowest beam", type: "number", min: -90, max: 90, default: 0.5, help: "Elevation angle of the lowest beam scanned" }, ANGLE),
+  _.assign({ key: "max_elevation_angle", label: "Highest beam", type: "number", min: 0, max: 90, default: 19.5, help: "Elevation angle of the highest beam scanned" }, ANGLE),
+  { type: "note", label: "By default, as the weather radars of the United States (NEXRAD)." }
+];
+
+export function createAircraft(name) {
+  return _.assign(createDefault({ fields: AIRCRAFT_FIELDS }, "aircraft"), { name: name });
+}
+
+export function createRadar(name) {
+  return _.assign(createDefault({ fields: RADAR_FIELDS }, "radar"), { name: name });
+}
+
 export function renderFields(container, fields, object, onChange, columns) {
   columns = columns || 2;
   function spanOf(field) {

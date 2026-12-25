@@ -6,6 +6,7 @@
 import { usesRegion } from "./analysis.js";
 import { design } from "./design-state.js";
 import { formatDuration, formatValue, showResultsTable } from "./index.js";
+import { matchesRegion, readMatchups, showMatchupData, writeMatchups } from "./matchups.js";
 import { boxPolygon, getCellsSpec, getPointsSpec, getRegionMask } from "./region.js";
 import { readSweep, showSweepData, writeSweep } from "./sweep.js";
 import { showTaskingData, readTasking, tasksGrid, writeTasking } from "./tasking.js";
@@ -796,6 +797,18 @@ export const ANALYSES = {
     readInputs: readTasking,
     writeInputs: writeTasking,
     showData: showTaskingData
+  },
+  matchups: {
+    label: "Surface, Radar, and Air Matchups",
+    description: "When the checked satellites observe the same places as surface stations, weather radars, and aircraft, " +
+      "to validate or complement their data. Animates matchups accumulating, or shows final statistics.",
+    region: matchesRegion,
+    grid: false,
+    targetLayer: true,
+    endpoint: "/analyze/matchups",
+    readInputs: readMatchups,
+    writeInputs: writeMatchups,
+    showData: showMatchupData
   },
   access: {
     label: "Point Access (Overflight)",

@@ -11,6 +11,20 @@ by `__version__` in `src/tatc_app/__init__.py`.
 
 ### Added
 
+- Matchups (`/analyze/matchups`, and Surface, Radar, and Air Matchups on the
+  Analysis tab): when satellites observe the same places as surface stations,
+  weather radars, and aircraft, to validate or complement their data. Stations and
+  radars are those of the 14 networks of the system catalog (such as ASOS, NEON,
+  USGS streamgages, and NEXRAD), optionally within a region, the target points of
+  the design, and radars added to it. Aircraft fly through waypoints, and match
+  satellites that observe their path within a time difference. Results have the
+  matchups of each network, station, radar, flight, and satellite, the share of the
+  coverage of radars observed, and the sites and radars that flights pass.
+  - `GET /catalog/surface-networks` lists the networks.
+  - Aircraft and radars are saved with the design.
+  - An analysis has up to `TATC_MAX_MATCHUP_SITES` sites (2,000 by default), and up
+    to `TATC_MAX_MATCHUP_RADAR_LOAD` radars times satellites times days (5,000 by
+    default). Update the server and workers together.
 - Tasking of agile satellites (`/analyze/tasking`, and Tasking of Agile Satellites
   on the Analysis tab): the schedule of images of requested targets by satellites
   that turn to point at one at a time, given how quickly they turn. Requests are

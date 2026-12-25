@@ -49,6 +49,8 @@ tasks and visualized with animated results (CZML) in the GUI:
    point of a region's grid) by agile satellites that turn to point at one at a time, with
    the requests left out and why, and how long requests wait for their images, optionally
    with requests and images sent through ground stations.
+ * Matchups (`/analyze/matchups`): when satellites observe the same places as surface
+   stations, weather radars, and aircraft, to validate or complement their data.
  * Point access (`/analyze/overflight`): access windows of satellites to target points.
  * Design sweeps (`/analyze/sweep`): the coverage of a region, spacecraft sizes, and cost of
    every combination of values of parameters of a design, to find those that trade off best.
@@ -135,7 +137,7 @@ and response bodies.
 
 | Endpoint | Description |
 | --- | --- |
-| `POST /analyze/{analysis}` | Enqueue an analysis (`coverage`, `coincidence`, `soundings`, `swaths`, `latency`, `overflight`, `tasking`, or `sweep`) and respond with its task identifiers |
+| `POST /analyze/{analysis}` | Enqueue an analysis (`coverage`, `coincidence`, `soundings`, `swaths`, `latency`, `overflight`, `tasking`, `matchups`, or `sweep`) and respond with its task identifiers |
 | `GET /analyze/{analysis}/{task_id}` | Retrieve the results of a completed analysis |
 | `GET /analyze/{analysis}/{task_id}/czml` | Retrieve the animated results of a completed analysis (other than a `sweep`) as a CZML document |
 | `POST /analyze/orbit-track`, `POST /analyze/ground-track` | Enqueue orbit tracks or ground tracks (with `GET .../{task_id}` to retrieve them) |
@@ -149,6 +151,7 @@ and response bodies.
 | `POST /size/spacecraft` | Size the spacecraft of satellites and constellations: propellant, mass, power, and orbit lifetime |
 | `GET /catalog/systems`, `POST /catalog/systems/{system_id}/build` | List and build satellite systems of the TAT-C system catalog |
 | `GET /catalog/networks` | List ground station networks of the TAT-C system catalog, with their stations |
+| `GET /catalog/surface-networks` | List networks of surface stations and weather radars of the TAT-C system catalog |
 | `GET /catalog/relays` | List data relays of the TAT-C system catalog |
 | `GET /catalog/instruments`, `POST /catalog/instruments/{entry_id}/add` | List and add instruments of the TAT-C instrument catalog |
 | `GET /celestrak/search` | Search CelesTrak for orbital elements by name or catalog number |
@@ -277,6 +280,11 @@ deployment stays responsive. Set these limits for the server:
    days of a tasking analysis (default: `100000`, which takes about five
    minutes to schedule if all requests are close together, and much less
    otherwise)
+ * `TATC_MAX_MATCHUP_SITES`: maximum number of sites (such as surface stations) of
+   a matchup analysis (default: `2000`)
+ * `TATC_MAX_MATCHUP_RADAR_LOAD`: maximum number of weather radars times satellites
+   times days of a matchup analysis (default: `5000`, each of which takes a worker
+   about 0.1 seconds)
  * `TATC_MAX_ACTIVE_ANALYSES`: maximum number of analyses (including orbit
    and ground tracks) each user may have
    running at once (default: `3`; `0` for no limit). Further analyses are

@@ -1,5 +1,5 @@
 // Sites of analyses: the ground stations and relays of data latency analyses
-// and the target points of point access and tasking analyses, listed in the Analysis tab
+// and the target points of point access, tasking, and matchup analyses, listed in the Analysis tab
 // and shown on the map while editing them.
 //
 // Stations, relays, and targets are part of the design: edits save the design
@@ -10,6 +10,7 @@ import { optionalNumber } from "./analysis-types.js";
 import { analysisResult, getAnalysisType } from "./analysis.js";
 import { design, onDesignChange, saveDesign } from "./design-state.js";
 import { formatError, isMapPicking, removeSelected, renderSelectableList, startMapPick, stopMapPick, uniqueName } from "./index.js";
+import { matchesTargets } from "./matchups.js";
 import { createRelay, createStation, relayLongitudes, RELAY_FIELDS, renameRelay, renderFields, STATION_FIELDS } from "./schemas.js";
 import { tasksGrid, tasksThroughStations } from "./tasking.js";
 import { viewer } from "./viewer.js";
@@ -207,6 +208,8 @@ function openTargetDialog(target) {
   $("#target-ok").text(target ? "Save" : "Add");
   $("#target-error").hide();
   $(".target-request").toggle(getAnalysisType() == "tasking");
+  // (matchups name their sites)
+  $(".target-named").toggle(_.includes(["tasking", "matchups"], getAnalysisType()));
   if (target) {
     $("#target-latitude").val(target.latitude);
     $("#target-longitude").val(target.longitude);
@@ -363,9 +366,26 @@ export function renderSiteEntities() {
         });
       });
     });
-  } else if (type == "access" || (type == "tasking" && !tasksGrid())) {
+  } else if (type == "access" || (type == "tasking" && !tasksGrid()) || (type == "matchups" && matchesTargets())) {
     _.forEach(design.targets, function(target, i) {
       addSite(target.latitude, target.longitude, targetName(target, i), { pixelSize: 8, color: Cesium.Color.WHITE });
+    });
+  }
+  if (type == "matchups") {
+    _.forEach(design.platforms, function(platform) {
+      if (platform.type == "radar") {
+        addSite(platform.latitude, platform.longitude, platform.name, { pixelSize: 8, color: Cesium.Color.fromCssColorString("#c9b8ff") });
+        return;
+      }
+      // the path of an aircraft, from its takeoff
+      const color = Cesium.Color.fromCssColorString("#ffd166");
+      const waypoints = _.map(platform.waypoints, function(point) {
+        return Cesium.Cartesian3.fromDegrees(point.longitude, point.latitude);
+      });
+      if (waypoints.length > 0) {
+        addSite(platform.waypoints[0].latitude, platform.waypoints[0].longitude, platform.name, { pixelSize: 8, color: color });
+        siteSource.entities.add({ polyline: { positions: waypoints, width: 2, material: color, clampToGround: true } });
+      }
     });
   }
 }

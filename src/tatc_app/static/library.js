@@ -261,6 +261,22 @@ const RUN_METRICS = {
       { label: "Points", value: function(s) { return s.points; }, kind: "count" }
     ]
   },
+  matchups: {
+    rows: [
+      { label: "Sites matched", optional: true, value: function(s) { return s.sites ? s.matched_sites / s.sites : null; }, kind: "share" },
+      { label: "Matchups of each site in a day", optional: true, value: function(s) { return s.site_matchups_per_day; }, kind: "number" },
+      { label: "Mean time between matchups of a site", optional: true, value: function(s) { return s.site_interval && s.site_interval.mean; }, kind: "duration" },
+      { label: "Sites", optional: true, value: function(s) { return s.sites || null; }, kind: "count" },
+      { label: "Radars matched", optional: true, value: function(s) { return s.radars ? s.matched_radars / s.radars : null; }, kind: "share" },
+      { label: "Matchups of each radar in a day", optional: true, value: function(s) { return s.radar_matchups_per_day; }, kind: "number" },
+      { label: "Radar coverage observed in a matchup", optional: true, value: function(s) { return s.radar_share; }, kind: "share" },
+      { label: "Radars", optional: true, value: function(s) { return s.radars || null; }, kind: "count" },
+      { label: "Matchups with aircraft", optional: true, value: function(s) { return s.flights ? s.flight_matchups : null; }, kind: "count" },
+      { label: "Flight paths matched", optional: true, value: function(s) { return s.flight_share; }, kind: "share" },
+      { label: "Satellites", value: function(s) { return s.satellites.length; }, kind: "count" },
+      { label: "Analysis period", value: function(s) { return s.duration; }, kind: "duration" }
+    ]
+  },
   tasking: {
     rows: [
       { label: "Requests imaged", value: function(s) { return s.completion; }, kind: "share" },

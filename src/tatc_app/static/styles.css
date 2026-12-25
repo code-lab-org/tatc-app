@@ -78,8 +78,9 @@ html, body { height: 100%; margin: 0; overflow: hidden; }
 /* minimum heights fit the buttons beside lists (three, or four for satellites and
    ground stations, and five for target points) */
 .fill-list > .input-group { flex: 0 1 auto; min-height: 5.85rem; flex-wrap: nowrap; }
-#nav-design .fill-list > .input-group, .analysis-panel[data-analysis~="tasking"] .fill-list > .input-group { min-height: 7.75rem; }
+#nav-design .fill-list > .input-group, .analysis-panel[data-analysis~="tasking"] .fill-list > .input-group, .analysis-panel[data-analysis="matchups"] .fill-list > .input-group { min-height: 7.75rem; }
 #targets-panel > .input-group { min-height: 9.65rem; }
+#matchups-networks { height: 10rem; }
 .fill-list .list-group.form-control { overflow-y: auto; }
 /* The display panel is as tall as its content, up to the space above the
    timeline: then the list of satellites and instruments scrolls. */

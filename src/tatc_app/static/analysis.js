@@ -11,6 +11,7 @@ import { getFilteredInputs } from "./filter.js";
 import { formatNumber, fromDateTimeInput, stopMapPick, toDateTimeInput } from "./index.js";
 import { clearCzmlLayer, createColorScale, getCzmlLayer, loadCzmlLayer, renderColorbar, setClock, showCzmlLayer } from "./layers.js";
 import { canCompareRuns, openRunsDialog } from "./library.js";
+import { updateMatchupPanels } from "./matchups.js";
 import { getArcType, showRegion, updateRegionControls } from "./region.js";
 import { renderSiteEntities, siteSource } from "./sites.js";
 import { SoundingLayer } from "./sounding-layer.js";
@@ -34,7 +35,7 @@ function isAnimated(type) {
 }
 
 // Tests whether an analysis of a type uses the region (swaths, if limited to
-// it, and tasking, if of its grid).
+// it, tasking, if of its grid, and matchups, if of the stations in it).
 export function usesRegion(type) {
   const region = ANALYSES[type].region;
   return _.isFunction(region) ? region() : region;
@@ -123,7 +124,7 @@ function renderLegend(type, scale, unit) {
   $("#legend-min").text(formatNumber(scale.min) + " " + unit);
   $("#legend-max").text(formatNumber(scale.max) + " " + unit);
   $(".colorbar-unit").text(unit);
-  showLegend(true);
+  showLegend(targetLayer.points.length > 0);
 }
 
 // Tests whether an analysis includes a satellite or constellation since
@@ -156,7 +157,7 @@ function showAnalysisLayers(show) {
   }
   showCzmlLayer("analysis", show);
   // the target layer shows a legend
-  showLegend(show && Boolean(targetLayer));
+  showLegend(show && Boolean(targetLayer) && targetLayer.points.length > 0);
   showTaskingLegend(show);
 }
 
@@ -296,7 +297,7 @@ function coverageDisplayModes(terms, event) {
   ].concat(RESPONSE_DISPLAY_MODES);
 }
 
-// The display modes of coverage, coincidence, sounding, and latency results (in the
+// The display modes of coverage, coincidence, sounding, matchup, and latency results (in the
 // order of their selects). An animated mode computes the value of each point
 // at a time from the target layer, and a final mode shows a (scaled)
 // property of each point and cell. `range(features)` gives the default color
@@ -310,6 +311,32 @@ const DISPLAY_MODES = {
     property: "soundings",
     range: rangeFromZero("soundings")
   }].concat(coverageDisplayModes(COVERAGE_TERMS.soundings, "sounding")),
+  matchups: [
+    {
+      value: "matchups", label: "Matchups so far (animated)", unit: "",
+      range: rangeFromZero("matchups"),
+      pointValue: function(i, t) { return targetLayer.countStarted(i, t); }
+    },
+    {
+      value: "since", label: "Time since last matchup (animated)", unit: "h",
+      reverse: true,
+      range: function(features) {
+        const intervals = finiteValues(features, "interval", 1 / 3600);
+        return [0, intervals.length ? Math.max(1, _.max(intervals)) : analysisResult.duration / 3600];
+      },
+      pointValue: function(i, t) { return targetLayer.timeSince(i, t) / 3600; }
+    },
+    {
+      value: "interval", label: "Mean time between matchups (final)", unit: "h",
+      reverse: true, property: "interval", scale: 1 / 3600,
+      range: rangeOfValues("interval", 1 / 3600)
+    },
+    {
+      value: "final-matchups", label: "Number of matchups (final)", unit: "",
+      property: "matchups",
+      range: rangeFromZero("matchups")
+    }
+  ],
   latency: [
     {
       value: "pending", label: "Observations awaiting downlink (animated)", unit: "",
@@ -556,6 +583,7 @@ function changeAnalysisType() {
   $(".analysis-panel[data-analysis~='" + type + "']").addClass("shown");
   $("#analysis-description").text(ANALYSES[type].description);
   updateTaskingPanels(type == "tasking");
+  updateMatchupPanels(type == "matchups");
   $(".animate-control").toggle(isAnimated(type));
   limitAnimation();
   // picking (region vertices or target points) applies to one analysis type
@@ -573,6 +601,7 @@ export function refreshAnalysisInputs() {
   stopMapPick();
   const type = getAnalysisType();
   updateTaskingPanels(type == "tasking");
+  updateMatchupPanels(type == "matchups");
   updateRegionPanel(Boolean(analysisResult && analysisResult.type == type));
 }
 
@@ -642,7 +671,7 @@ export function setupAnalysis() {
       soundingLayer.show($(this).is(":checked"));
     }
   });
-  $("#coverage-mode, #coincidence-mode, #soundings-mode, #latency-mode").change(function() {
+  $("#coverage-mode, #coincidence-mode, #soundings-mode, #latency-mode, #matchups-mode").change(function() {
     $("#colorbar-custom").prop("checked", false);
     $("#colorbar-range").hide();
     applyDisplayMode();

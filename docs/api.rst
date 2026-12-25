@@ -190,6 +190,55 @@ storage, or the length of contacts, but ``max_images_per_orbit`` may stand for t
    :members:
    :undoc-members:
 
+Matchups
+^^^^^^^^
+
+``POST /analyze/matchups`` finds when satellites observe the same places as surface
+stations, weather radars, and aircraft, whose measurements validate or complement
+theirs. A matchup is a pass of a satellite: observations of a place by several of its
+instruments at once are one matchup.
+
+Stations and radars are those of ``networks`` of the system catalog (see ``GET
+/catalog/surface-networks``), within any ``region``, and those listed as ``sites``
+and ``radars``. They are taken to measure at all times, whatever the times at which
+stations report. The coverage of a radar is where its beams reach the
+``radar_height``, without terrain that blocks them, and a satellite matches it by
+observing any of it: ``share`` is how much.
+
+``flights`` are of aircraft through waypoints, along the shortest paths between them.
+A satellite matches the parts of a path that it observes within
+``max_time_difference`` of the aircraft there, before or after. Results also have the
+sites within half of the ``swath_width`` of the path, and the radars whose coverage it
+crosses.
+
+.. autopydantic_model:: tatc_app.matchups.schemas.MatchupAnalysisRequest
+
+.. autopydantic_model:: tatc_app.matchups.schemas.NetworkSelection
+
+.. autopydantic_model:: tatc_app.matchups.schemas.Site
+
+.. autopydantic_model:: tatc_app.matchups.schemas.Flight
+
+.. autopydantic_model:: tatc_app.matchups.schemas.Waypoint
+
+.. autopydantic_model:: tatc_app.matchups.schemas.MatchupAnalysisResult
+
+.. autopydantic_model:: tatc_app.matchups.schemas.Matchups
+
+.. autopydantic_model:: tatc_app.matchups.schemas.FlightPath
+
+.. autopydantic_model:: tatc_app.matchups.schemas.FlightMatchup
+
+.. autopydantic_model:: tatc_app.matchups.schemas.MatchupSummary
+
+.. autopydantic_model:: tatc_app.matchups.schemas.GroupMatchups
+
+.. autopydantic_model:: tatc_app.matchups.schemas.SatelliteMatchups
+
+.. autoclass:: tatc_app.matchups.schemas.PlatformKind
+   :members:
+   :undoc-members:
+
 Coincident Observations
 ^^^^^^^^^^^^^^^^^^^^^^^
 
@@ -436,6 +485,8 @@ System and Instrument Catalogs
 .. autopydantic_model:: tatc_app.system_catalog.networks.CatalogStation
 
 .. autopydantic_model:: tatc_app.system_catalog.networks.CatalogRelay
+
+.. autopydantic_model:: tatc_app.system_catalog.surface.CatalogSurfaceNetwork
 
 .. autopydantic_model:: tatc_app.system_catalog.instruments.CatalogInstrumentEntry
 
