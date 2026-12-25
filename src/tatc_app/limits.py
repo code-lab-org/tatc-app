@@ -74,6 +74,11 @@ MAX_SOUNDING_OBSERVATIONS = int(
     _env_number("TATC_MAX_SOUNDING_OBSERVATIONS", 2_000_000)
 )
 
+# maximum number of requests for images of a tasking analysis, and of its load: the
+# requests times satellites times days, with which the time to schedule grows
+MAX_TASKING_REQUESTS = int(_env_number("TATC_MAX_TASKING_REQUESTS", 1000))
+MAX_TASKING_LOAD = int(_env_number("TATC_MAX_TASKING_LOAD", 100_000))
+
 # maximum number of analyses each user may have running at once (0 for no limit)
 MAX_ACTIVE_ANALYSES = int(_env_number("TATC_MAX_ACTIVE_ANALYSES", 3))
 

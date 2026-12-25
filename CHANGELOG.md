@@ -11,6 +11,19 @@ by `__version__` in `src/tatc_app/__init__.py`.
 
 ### Added
 
+- Tasking of agile satellites (`/analyze/tasking`, and Tasking of Agile Satellites
+  on the Analysis tab): the schedule of images of requested targets by satellites
+  that turn to point at one at a time, given how quickly they turn. Requests are
+  target points, each with any name, priority, and window of time, or every point
+  of a region's grid. Results have the share of requests imaged, why others are not
+  (out of reach, or for lack of time), waits, and a chart of the schedule, and the
+  map shows each request as it is imaged.
+  - Satellites optionally receive requests and deliver images only at contacts with
+    ground stations.
+  - Target points can be edited, and added as a list.
+  - An analysis has up to `TATC_MAX_TASKING_REQUESTS` requests (1,000 by default),
+    and up to `TATC_MAX_TASKING_LOAD` requests times satellites times days (100,000
+    by default). Update the server and workers together.
 - Analyses of soundings (`/analyze/soundings`, and Soundings on the Analysis
   tab): the radio occultations, limb scans, and reflections of navigation signals
   that satellites collect, their number, latitudes, and local times of day, and
@@ -135,6 +148,7 @@ by `__version__` in `src/tatc_app/__init__.py`.
 
 ### Fixed
 
+- Double clicking a satellite, ground station, or relay of a list opens it.
 - Regions that reach the South Pole, such as the globe, no longer stop the map
   from rendering.
 - Results are animated when a wide footprint barely crosses the antimeridian,

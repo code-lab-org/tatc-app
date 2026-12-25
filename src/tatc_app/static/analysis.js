@@ -15,6 +15,7 @@ import { getArcType, showRegion, updateRegionControls } from "./region.js";
 import { renderSiteEntities, siteSource } from "./sites.js";
 import { SoundingLayer } from "./sounding-layer.js";
 import { TargetLayer } from "./target-layer.js";
+import { updateTaskingPanels } from "./tasking.js";
 import { cancelAnalysis, runAnalysis } from "./tasks.js";
 import { COVERAGE_TERMS } from "./terms.js";
 import { viewer } from "./viewer.js";
@@ -33,10 +34,10 @@ function isAnimated(type) {
 }
 
 // Tests whether an analysis of a type uses the region (swaths, if limited to
-// it).
+// it, and tasking, if of its grid).
 export function usesRegion(type) {
   const region = ANALYSES[type].region;
-  return region === "optional" ? $("#swaths-region-enabled").is(":checked") : region;
+  return _.isFunction(region) ? region() : region;
 }
 
 export function getAnalysisType() {
@@ -103,6 +104,7 @@ function clearAnalysisLayers() {
   }
   clearCzmlLayer("analysis");
   showLegend(false);
+  $("#tasking-legend").hide();
 }
 
 // Shows (or hides) the legend of the target layer in the display panel: the
@@ -155,6 +157,16 @@ function showAnalysisLayers(show) {
   showCzmlLayer("analysis", show);
   // the target layer shows a legend
   showLegend(show && Boolean(targetLayer));
+  showTaskingLegend(show);
+}
+
+// Shows (or hides) the legend of the requests of tasking results.
+function showTaskingLegend(show) {
+  const tasking = show && Boolean(analysisResult) && analysisResult.type == "tasking";
+  $("#tasking-legend").toggle(tasking);
+  if (tasking) {
+    $("#tasking-legend-stations").toggle(analysisResult.result.stations.length > 0);
+  }
 }
 
 // Sets the clock to the results: the analysis period for results with a
@@ -447,6 +459,9 @@ export function startAnalysis(type, payload, designSnapshot) {
         duration: (new Date(payload.end) - new Date(payload.start)) / 1000
       };
       enableResultButtons(true);
+      // (and so do the sites being edited, which the results may show in colors
+      // of their own)
+      renderSiteEntities();
       if (hasTargetLayer(type)) {
         targetLayer = new TargetLayer({
           points: result.points,
@@ -474,6 +489,7 @@ export function startAnalysis(type, payload, designSnapshot) {
       // show the results' animation, unless another tab is open (opening
       // this tab shows it)
       showCzmlLayer("analysis", $("#nav-analysis-tab").hasClass("active"));
+      showTaskingLegend($("#nav-analysis-tab").hasClass("active"));
       loadCzmlLayer("analysis", endpoint + "/" + taskId + "/czml", { clock: false }).then(function(source) {
         if (!source) {
           return;
@@ -539,6 +555,7 @@ function changeAnalysisType() {
   $(".analysis-panel").removeClass("shown");
   $(".analysis-panel[data-analysis~='" + type + "']").addClass("shown");
   $("#analysis-description").text(ANALYSES[type].description);
+  updateTaskingPanels(type == "tasking");
   $(".animate-control").toggle(isAnimated(type));
   limitAnimation();
   // picking (region vertices or target points) applies to one analysis type
@@ -548,6 +565,15 @@ function changeAnalysisType() {
   showAnalysisLayers(showResults);
   enableResultButtons(showResults);
   renderSiteEntities();
+}
+
+// Updates the panels as inputs that choose among them change.
+export function refreshAnalysisInputs() {
+  // picking region vertices or target points stops with their panel
+  stopMapPick();
+  const type = getAnalysisType();
+  updateTaskingPanels(type == "tasking");
+  updateRegionPanel(Boolean(analysisResult && analysisResult.type == type));
 }
 
 // Fills a select with options ({value, label}).
@@ -587,12 +613,7 @@ export function setupAnalysis() {
     }
     limitAnimation();
   });
-  $("#swaths-region-enabled").change(function() {
-    // picking region vertices stops with the region
-    stopMapPick();
-    const type = getAnalysisType();
-    updateRegionPanel(Boolean(analysisResult && analysisResult.type == type));
-  });
+  $("#swaths-region-enabled").change(refreshAnalysisInputs);
   $("#swaths-coincidence-enabled").change(function() {
     $("#swaths-coincidence-options").toggle($(this).is(":checked"));
   });

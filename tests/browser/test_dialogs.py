@@ -2,7 +2,13 @@
 Browser tests of dialogs, scripts from CDNs, and the list of saved runs.
 """
 
-from .helpers import open_analysis_tab, run_analysis, wait_for_dialog
+from .helpers import (
+    add_sites_and_satellite,
+    close_dialog,
+    open_analysis_tab,
+    run_analysis,
+    wait_for_dialog,
+)
 
 
 def test_datatables_loaded_with_integrity_hash(page):
@@ -19,6 +25,18 @@ def test_dialog_closes_with_escape_and_is_labelled(page):
         document.getElementById("target-dialog").getAttribute("aria-labelledby")
     ).textContent""")
     assert label == "Add Target Point"
+
+
+def test_double_click_opens_items_of_lists(page):
+    add_sites_and_satellite(page)
+    open_analysis_tab(page, "latency")
+    # whether or not it is selected
+    for _ in range(2):
+        page.locator("#stations a").last.dblclick()
+        close_dialog(page, "#station-dialog")
+    page.click("#nav-design-tab")
+    page.locator("#satellites a").last.dblclick()
+    wait_for_dialog(page, "#satellite-dialog")
 
 
 def test_saved_run_shows_headline_metric(page):

@@ -8,6 +8,7 @@ import { design } from "./design-state.js";
 import { formatDuration, formatValue, showResultsTable } from "./index.js";
 import { boxPolygon, getCellsSpec, getPointsSpec, getRegionMask } from "./region.js";
 import { readSweep, showSweepData, writeSweep } from "./sweep.js";
+import { showTaskingData, readTasking, tasksGrid, writeTasking } from "./tasking.js";
 import { memberValueMetrics, renderCoverageSummary, renderLatencySummary, renderRegionSummary, renderSoundingSummary } from "./summary.js";
 import { COVERAGE_TERMS, RESPONSE_TERMS } from "./terms.js";
 import { viewer } from "./viewer.js";
@@ -18,7 +19,7 @@ export class InputError extends Error {}
 // --- Inputs shared by analyses ---
 
 // Gets a number input, or null if blank.
-function optionalNumber(selector) {
+export function optionalNumber(selector) {
   const text = String($(selector).val()).trim();
   return text === "" ? null : Number(text);
 }
@@ -183,7 +184,7 @@ function timelineRows(timeline) {
 }
 
 // The CSV file of a timeline of links, or none without it.
-function timelineExtras(timeline, label, filename, target) {
+export function timelineExtras(timeline, label, filename, target) {
   return timeline ? [{
     label: label,
     filename: filename,
@@ -485,8 +486,8 @@ function showCoverageData(analysis, onCompare) {
 
 // --- Analysis types ---
 
-// For each analysis: whether it analyzes a region (`"optional"` if it may,
-// see `usesRegion`), whether it samples a grid of points and cells of the
+// For each analysis: whether it analyzes a region (or a function that tests it,
+// if it may, see `usesRegion`), whether it samples a grid of points and cells of the
 // region (or else analyzes the region itself, shown by its outline), and
 // whether it shows its results with a layer of targets (points and cells
 // colored by a metric, see `DISPLAY_MODES`). `readInputs(base)` adds its
@@ -550,7 +551,7 @@ export const ANALYSES = {
     description: "Ground track swaths of the checked instruments, accumulating in segments over the animation. " +
       "Limited to a region, also the share of its area observed over the analysis period, its observations and revisit, " +
       "and optionally the areas several satellites observe in common within a time difference.",
-    region: "optional",
+    region: function() { return $("#swaths-region-enabled").is(":checked"); },
     grid: false,
     targetLayer: false,
     endpoint: "/analyze/swaths",
@@ -783,6 +784,18 @@ export const ANALYSES = {
       writeEventResponse(request.event_response);
     },
     showData: showSweepData
+  },
+  tasking: {
+    label: "Tasking of Agile Satellites",
+    description: "Schedule of images of requested targets by satellites that turn to point at one at a time, within the field of " +
+      "regard of the first checked instrument of each. Shows the images each satellite takes, and the requests left out.",
+    region: tasksGrid,
+    grid: true,
+    targetLayer: false,
+    endpoint: "/analyze/tasking",
+    readInputs: readTasking,
+    writeInputs: writeTasking,
+    showData: showTaskingData
   },
   access: {
     label: "Point Access (Overflight)",

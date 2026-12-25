@@ -153,6 +153,43 @@ as they share the storage and links of the satellite.
    :members:
    :undoc-members:
 
+Tasking
+^^^^^^^
+
+``POST /analyze/tasking`` schedules the images of requested targets by agile
+satellites. Each satellite points its first instrument that views targets, whose
+field of regard is how far the satellite can point it (half to each side of
+nadir), and any attitude of its design is not used. Between images it turns from
+one target to the next, by its ``agility``.
+
+Requests are scheduled one at a time, by ``order``, each at the earliest time that
+leaves room for those already scheduled. This is quick, but not always the best
+schedule, and it knows every request in advance: a satellite that learns of requests
+as they begin may do worse. The outcome of each request is its ``status``.
+
+With ``stations``, a satellite images a target only after a contact with a ground
+station at which it can receive the request (``command_delay`` after its onset),
+and delivers the image at its next contact. Images are not limited by power, data
+storage, or the length of contacts, but ``max_images_per_orbit`` may stand for these.
+
+.. autopydantic_model:: tatc_app.tasking.schemas.TaskingAnalysisRequest
+
+.. autopydantic_model:: tatc_app.tasking.schemas.ImagingRequest
+
+.. autopydantic_model:: tatc_app.tasking.schemas.TaskingAnalysisResult
+
+.. autopydantic_model:: tatc_app.tasking.schemas.Image
+
+.. autopydantic_model:: tatc_app.tasking.schemas.TaskingSummary
+
+.. autopydantic_model:: tatc_app.tasking.schemas.PrioritySummary
+
+.. autopydantic_model:: tatc_app.tasking.schemas.SatelliteTasks
+
+.. autoclass:: tatc_app.tasking.schemas.RequestStatus
+   :members:
+   :undoc-members:
+
 Coincident Observations
 ^^^^^^^^^^^^^^^^^^^^^^^
 

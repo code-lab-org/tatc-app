@@ -24,6 +24,7 @@ from ..soundings.schemas import SoundingAnalysisRequest, SoundingSummary
 from ..swaths.schemas import SwathAnalysisRequest
 from ..swaths.summary import RegionSummary
 from ..sweep.schemas import SweepRequest, SweepSummary
+from ..tasking.schemas import TaskingAnalysisRequest, TaskingSummary
 from .database import library
 from .schemas import (
     AnalysisType,
@@ -50,6 +51,7 @@ REQUEST_MODELS = {
     AnalysisType.access: OverflightAnalysisRequest,
     AnalysisType.soundings: SoundingAnalysisRequest,
     AnalysisType.sweep: SweepRequest,
+    AnalysisType.tasking: TaskingAnalysisRequest,
 }
 
 # the summary schema of each type of analysis with a summary
@@ -60,6 +62,7 @@ SUMMARY_MODELS = {
     AnalysisType.swaths: RegionSummary,
     AnalysisType.soundings: SoundingSummary,
     AnalysisType.sweep: SweepSummary,
+    AnalysisType.tasking: TaskingSummary,
 }
 
 # the types of analysis whose results have a summary only for some requests

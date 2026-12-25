@@ -76,9 +76,10 @@ html, body { height: 100%; margin: 0; overflow: hidden; }
 .analysis-panel.shown, .fill-list { display: contents; }
 .fill-list > :last-child { margin-bottom: 1rem; }
 /* minimum heights fit the buttons beside lists (three, or four for satellites and
-   ground stations) */
+   ground stations, and five for target points) */
 .fill-list > .input-group { flex: 0 1 auto; min-height: 5.85rem; flex-wrap: nowrap; }
-#nav-design .fill-list > .input-group, .analysis-panel[data-analysis="latency"] .fill-list > .input-group { min-height: 7.75rem; }
+#nav-design .fill-list > .input-group, .analysis-panel[data-analysis~="tasking"] .fill-list > .input-group { min-height: 7.75rem; }
+#targets-panel > .input-group { min-height: 9.65rem; }
 .fill-list .list-group.form-control { overflow-y: auto; }
 /* The display panel is as tall as its content, up to the space above the
    timeline: then the list of satellites and instruments scrolls. */
@@ -249,6 +250,12 @@ input:invalid { background-color: #fcc; }
 .summary-dot-front { fill: var(--summary-series); }
 .summary-dot-other { fill: #868e96; }
 .summary-dot-broken { fill: var(--summary-surface); stroke: #868e96; }
+/* the schedules of satellites (tasking) */
+.summary-schedule { flex-basis: 100%; max-width: none; }
+.summary-schedule .summary-data table { max-width: 32rem; }
+.summary-schedule .summary-data[open] { max-height: 16em; overflow-y: auto; }
+.summary-opportunity { fill: #868e96; fill-opacity: 0.55; }
+.summary-image { fill: var(--summary-series); }
 .summary-dot-ring { fill: none; stroke: var(--summary-text); stroke-width: 1.5; pointer-events: none; }
 .sweep-axes { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-bottom: 8px; font-size: 80%; }
 .sweep-axes select { width: auto; }
@@ -266,6 +273,7 @@ input:invalid { background-color: #fcc; }
 .summary-data table { max-width: 24rem; }
 /* the contacts of each ground station (summary.js) */
 .summary-stations { max-height: 18em; overflow-y: auto; margin-bottom: 8px; }
+.tasking-key { display: inline-block; width: 9px; height: 9px; border: 1px solid #000; border-radius: 50%; margin-right: 6px; }
 /* the legend of comparison charts, and line keys of series (summary.js) */
 .summary-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 4px 0; font-size: 80%; color: var(--summary-text); }
 .summary-legend-item { display: inline-flex; align-items: center; gap: 6px; }

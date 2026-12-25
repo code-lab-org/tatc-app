@@ -536,6 +536,150 @@ export function scatterChart(marks, title, subtitle, axes, table, onSelect) {
   return chart.card;
 }
 
+// the most satellites whose schedules show, and the geometry of their chart (SVG
+// user units, except that its height grows with its rows)
+const MAX_SCHEDULE_ROWS = 30;
+const SCHEDULE = { width: 860, row: 18, top: 6, right: 12, bottom: 36, left: 120 };
+
+// Merges intervals ([start, end]) that overlap.
+function mergeIntervals(intervals) {
+  const merged = [];
+  _.forEach(_.sortBy(intervals, 0), function(interval) {
+    const last = _.last(merged);
+    if (last && interval[0] <= last[1]) {
+      last[1] = Math.max(last[1], interval[1]);
+    } else {
+      merged.push(interval.slice());
+    }
+  });
+  return merged;
+}
+
+// Chart of the schedules of satellites over a period (seconds), a row for each:
+// `rows` are {name, opportunities: [[start, end]], images: [{start, end, label,
+// detail}]}. Images are read by the pointer (nearest) or the arrow keys, and
+// `onSelect(image)` is called for one clicked (or on Enter).
+export function scheduleChart(rows, duration, onSelect) {
+  const unit = durationUnit(duration);
+  const shown = _.take(rows, MAX_SCHEDULE_ROWS);
+  const images = _.sortBy(_.flatMap(shown, function(row, r) {
+    return _.map(row.images, function(image) { return { row: r, image: image }; });
+  }), "image.start");
+  const chart = chartCard("Schedule",
+    "Images of each satellite, since the start of the analysis" +
+    (rows.length > shown.length ? " (the first " + shown.length + " of " + rows.length + " satellites)" : ""),
+    {
+      columns: ["Satellite", "Request", "Start (" + unit.label + ")"],
+      rows: _.map(images, function(m) { return [shown[m.row].name, m.image.label, (m.image.start / unit.seconds).toFixed(2)]; })
+    });
+  chart.card.addClass("summary-schedule");
+  const legend = $("<div>").addClass("summary-legend");
+  _.forEach([["summary-image", "Image"], ["summary-opportunity", "Could image a request"]], function(item) {
+    const key = svgElement("svg", { width: 12, height: 12, "aria-hidden": "true" });
+    key.appendChild(svgElement("rect", { x: 0, y: 1, width: 12, height: 10, class: item[0] }));
+    legend.append($("<span>").addClass("summary-legend-item").append(key, $("<span>").text(item[1])));
+  });
+  chart.plot.before(legend);
+
+  const height = shown.length * SCHEDULE.row;
+  const width = SCHEDULE.width - SCHEDULE.left - SCHEDULE.right;
+  chart.svg.setAttribute("viewBox", "0 0 " + SCHEDULE.width + " " + (SCHEDULE.top + height + SCHEDULE.bottom));
+  const x = function(t) { return SCHEDULE.left + width * _.clamp(t / duration, 0, 1); };
+  const y = function(r) { return SCHEDULE.top + r * SCHEDULE.row; };
+  _.forEach(axisTicks(duration, unit, x), function(tick) {
+    chart.svg.appendChild(svgElement("line", { x1: tick.x, x2: tick.x, y1: SCHEDULE.top, y2: y(shown.length), class: "summary-grid" }));
+    chart.svg.appendChild(svgText(tick.label, { x: tick.x, y: y(shown.length) + 16, "text-anchor": "middle", class: "summary-tick" }));
+  });
+  chart.svg.appendChild(svgText("Time since start (" + unit.label + ")", {
+    x: SCHEDULE.left + width / 2, y: y(shown.length) + 32, "text-anchor": "middle", class: "summary-axis-title"
+  }));
+  // bars of a row (at least 2 units wide, as images last seconds of days)
+  const bars = function(intervals, r, inset, least) {
+    return _.map(intervals, function(interval) {
+      const left = x(interval[0]);
+      return "M" + left.toFixed(1) + "," + (y(r) + inset) + "h" + Math.max(least, x(interval[1]) - left).toFixed(1) +
+        "V" + (y(r + 1) - inset) + "H" + left.toFixed(1) + "Z";
+    }).join("");
+  };
+  _.forEach(shown, function(row, r) {
+    const label = svgText(_.truncate(row.name, { length: 18 }), {
+      x: SCHEDULE.left - 8, y: y(r) + SCHEDULE.row / 2 + 4, "text-anchor": "end", class: "summary-tick"
+    });
+    chart.svg.appendChild(label);
+    chart.svg.appendChild(svgElement("path", { d: bars(mergeIntervals(row.opportunities), r, 1, 2), class: "summary-opportunity" }));
+    chart.svg.appendChild(svgElement("path", {
+      d: bars(_.map(row.images, function(image) { return [image.start, image.end]; }), r, 5, 2), class: "summary-image"
+    }));
+  });
+
+  const marker = svgElement("rect", { width: 6, height: SCHEDULE.row - 1, class: "summary-dot-ring", visibility: "hidden" });
+  chart.svg.appendChild(marker);
+  const overlay = svgElement("rect", {
+    x: SCHEDULE.left, y: SCHEDULE.top, width: width, height: height, fill: "transparent", tabindex: 0,
+    "aria-label": "Schedule of images (use the arrow keys to read images, and Enter to see one)"
+  });
+  chart.svg.appendChild(overlay);
+  let current = null;
+  function show(i) {
+    current = i;
+    const m = images[i];
+    const left = x(m.image.start);
+    marker.setAttribute("x", left - 2);
+    marker.setAttribute("y", y(m.row) + 0.5);
+    marker.setAttribute("visibility", "visible");
+    chart.tooltip.empty().append(
+      $("<div>").addClass("summary-tooltip-value").text(m.image.label),
+      _.map([shown[m.row].name + ", " + formatDuration(m.image.start, unit) + " since start", m.image.detail], function(text) {
+        return $("<div>").addClass("summary-tooltip-label").text(text);
+      })
+    ).show();
+    const scale = chart.plot.width() / SCHEDULE.width || 1;
+    const above = y(m.row) * scale - chart.tooltip.outerHeight() - 6;
+    chart.tooltip.css({
+      left: Math.max(0, Math.min(left * scale + 10, chart.plot.width() - chart.tooltip.outerWidth())) + "px",
+      top: (above >= 0 ? above : y(m.row + 1) * scale + 6) + "px"
+    });
+  }
+  function hide() {
+    current = null;
+    marker.setAttribute("visibility", "hidden");
+    chart.tooltip.hide();
+  }
+  overlay.addEventListener("pointermove", function(event) {
+    const box = chart.svg.getBoundingClientRect();
+    const scale = SCHEDULE.width / box.width;
+    const px = (event.clientX - box.left) * scale;
+    const row = Math.floor(((event.clientY - box.top) * scale - SCHEDULE.top) / SCHEDULE.row);
+    const distance = function(i) { return Math.abs((x(images[i].image.start) + x(images[i].image.end)) / 2 - px); };
+    const nearest = _.minBy(_.filter(_.range(images.length), function(i) { return images[i].row === row; }), distance);
+    const near = nearest !== undefined && distance(nearest) <= 12;
+    overlay.style.cursor = near ? "pointer" : "";
+    if (near) {
+      show(nearest);
+    } else {
+      hide();
+    }
+  });
+  overlay.addEventListener("pointerleave", hide);
+  overlay.addEventListener("blur", hide);
+  overlay.addEventListener("click", function() {
+    if (current !== null) {
+      onSelect(images[current].image);
+    }
+  });
+  overlay.addEventListener("keydown", function(event) {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+    if (step && images.length) {
+      const next = current === null ? (step > 0 ? 0 : images.length - 1) : current + step;
+      show(_.clamp(next, 0, images.length - 1));
+      event.preventDefault();
+    } else if (event.key == "Enter" && current !== null) {
+      onSelect(images[current].image);
+    }
+  });
+  return chart.card;
+}
+
 // --- Summaries ---
 
 // A stat tile: a label, a value, and an optional detail line.
@@ -547,7 +691,7 @@ export function statTile(label, value, detail) {
   );
 }
 
-function distributionDetail(distribution, unit) {
+export function distributionDetail(distribution, unit) {
   return "median " + formatDuration(distribution.median, unit) +
     " · 90th percentile " + formatDuration(distribution.p90, unit);
 }
@@ -824,7 +968,7 @@ function renderSufficiencySummary(container, sufficiency) {
 }
 
 // Renders a table (of texts) in a container that scrolls if long.
-function appendTable(container, header, rows) {
+export function appendTable(container, header, rows) {
   $("<div>").addClass("summary-stations").appendTo(container).append(
     $("<table>").addClass("table table-sm small mb-0").append(
       $("<thead>").append($("<tr>").append(_.map(header, function(text) { return $("<th>").text(text); }))),

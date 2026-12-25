@@ -1,15 +1,17 @@
 // Sites of analyses: the ground stations and relays of data latency analyses
-// and the target points of point access analyses, listed in the Analysis tab
+// and the target points of point access and tasking analyses, listed in the Analysis tab
 // and shown on the map while editing them.
 //
 // Stations, relays, and targets are part of the design: edits save the design
 // (saveDesign) without notifying design listeners, which react to changes of
 // the satellites (see design-state.js).
 
+import { optionalNumber } from "./analysis-types.js";
 import { analysisResult, getAnalysisType } from "./analysis.js";
 import { design, onDesignChange, saveDesign } from "./design-state.js";
 import { formatError, isMapPicking, removeSelected, renderSelectableList, startMapPick, stopMapPick, uniqueName } from "./index.js";
 import { createRelay, createStation, relayLongitudes, RELAY_FIELDS, renameRelay, renderFields, STATION_FIELDS } from "./schemas.js";
+import { tasksGrid, tasksThroughStations } from "./tasking.js";
 import { viewer } from "./viewer.js";
 
 // data source of the sites shown on the map
@@ -155,22 +157,160 @@ function addCatalogRelays() {
 // --- Target points ---
 
 let selectedTarget = -1;
+// the target of the dialog (or none, to add one)
+let editedTarget = null;
+
+// The name of a target (by its index, if it has none).
+export function targetName(target, i) {
+  return target.name || "Point " + i;
+}
+
+// Describes the priority and window of the request of a target, if any.
+function describeRequest(target) {
+  const parts = _.isNumber(target.priority) && target.priority != 1 ? ["priority " + target.priority] : [];
+  if (_.isNumber(target.onset) || _.isNumber(target.expires)) {
+    parts.push((_.isNumber(target.onset) ? "from " + target.onset + " h " : "") +
+      (_.isNumber(target.expires) ? "until " + target.expires + " h" : ""));
+  }
+  return parts.length ? " " + parts.join(", ") : "";
+}
 
 function renderTargets() {
   renderSelectableList($("#targets"), design.targets, selectedTarget, {
-    buttons: "#target-delete",
+    buttons: "#target-edit, #target-delete",
     renderItem: function(target, i) {
       return [
         $("<i>").addClass("fas fa-map-marker-alt mr-2"),
-        $("<span>").text("Point " + i + " (" + Number(target.latitude).toFixed(3) + "°, " + Number(target.longitude).toFixed(3) + "°)")
+        $("<span>").text(targetName(target, i) + " (" + Number(target.latitude).toFixed(3) + "°, " + Number(target.longitude).toFixed(3) + "°)"),
+        $("<span>").addClass("text-muted").text(getAnalysisType() == "tasking" ? describeRequest(target) : "")
       ];
     },
     onSelect: function(i) {
       selectedTarget = i;
       renderTargets();
+    },
+    onOpen: function(i) {
+      selectedTarget = i;
+      openTargetDialog(design.targets[i]);
     }
   });
   renderSiteEntities();
+}
+
+// The inputs of the target dialog: of tasking requests, but for the position.
+const TARGET_INPUTS = ["name", "priority", "onset", "expires"];
+
+// Opens the dialog to edit a target, or add one.
+function openTargetDialog(target) {
+  editedTarget = target || null;
+  $("#target-dialog-title").text(target ? "Edit Target Point" : "Add Target Point");
+  $("#target-ok").text(target ? "Save" : "Add");
+  $("#target-error").hide();
+  $(".target-request").toggle(getAnalysisType() == "tasking");
+  if (target) {
+    $("#target-latitude").val(target.latitude);
+    $("#target-longitude").val(target.longitude);
+  }
+  _.forEach(TARGET_INPUTS, function(key) {
+    const value = target && target[key];
+    $("#target-" + key).val(_.isNil(value) ? "" : value);
+  });
+  $("#target-dialog").modal("show");
+}
+
+// Tests a target, returning what is wrong with it (or null).
+function checkTarget(target) {
+  const within = function(value, limit) { return _.isFinite(value) && Math.abs(value) <= limit; };
+  if (!within(target.latitude, 90)) {
+    return "The latitude must be from -90 to 90.";
+  }
+  if (!within(target.longitude, 180)) {
+    return "The longitude must be from -180 to 180.";
+  }
+  if ("priority" in target && !(target.priority > 0)) {
+    return "The priority must be positive (or blank).";
+  }
+  if ("onset" in target && !(target.onset >= 0)) {
+    return "The start of the window must not be negative (or blank).";
+  }
+  if ("expires" in target && !(target.expires > (target.onset || 0))) {
+    return "The window must end after it starts (or have no end).";
+  }
+  return null;
+}
+
+// Adds (or saves) the target of the dialog, or shows what is wrong with it.
+function saveTarget() {
+  const target = { latitude: optionalNumber("#target-latitude"), longitude: optionalNumber("#target-longitude") };
+  _.forEach(TARGET_INPUTS, function(key) {
+    const value = key == "name" ? _.trim($("#target-name").val()) : optionalNumber("#target-" + key);
+    if (value !== null && value !== "") {
+      target[key] = value;
+    }
+  });
+  const error = checkTarget(target);
+  if (error) {
+    $("#target-error").text(error).show();
+    return;
+  }
+  if (editedTarget) {
+    design.targets[design.targets.indexOf(editedTarget)] = target;
+  } else {
+    design.targets.push(target);
+    selectedTarget = design.targets.length - 1;
+  }
+  renderTargets();
+  saveDesign();
+  $("#target-dialog").modal("hide");
+}
+
+// Parses a list of targets, one a line: latitude, longitude, and optionally a
+// priority and a name. Throws an error for a line that is not valid.
+export function parseTargets(text) {
+  const lines = _.map(text.split(/\r?\n/), _.trim);
+  return _.compact(_.map(lines, function(line, i) {
+    if (!line) {
+      return null;
+    }
+    const parts = _.map(line.split(/[,;\t]/), _.trim);
+    const number = function(part) { return part ? Number(part) : NaN; };
+    const target = { latitude: number(parts[0]), longitude: number(parts[1]) };
+    if (parts[2]) {
+      target.priority = Number(parts[2]);
+    }
+    const name = parts.slice(3).join(", ");
+    if (name) {
+      target.name = name;
+    }
+    const error = checkTarget(target);
+    if (error) {
+      throw new Error("Line " + (i + 1) + ": " + error);
+    }
+    return target;
+  }));
+}
+
+// Adds the targets of the list dialog (or replaces those of the design).
+function saveTargetList() {
+  let targets;
+  try {
+    targets = parseTargets($("#target-list-text").val());
+  } catch (error) {
+    $("#target-list-error").text(error.message).show();
+    return;
+  }
+  if (targets.length == 0) {
+    $("#target-list-error").text("Enter at least one target.").show();
+    return;
+  }
+  if ($("#target-list-replace").is(":checked")) {
+    design.targets.splice(0);
+  }
+  Array.prototype.push.apply(design.targets, targets);
+  selectedTarget = -1;
+  renderTargets();
+  saveDesign();
+  $("#target-list-dialog").modal("hide");
 }
 
 export function addTarget(latitude, longitude) {
@@ -188,7 +328,8 @@ function addPickedTarget(cartesian) {
   );
 }
 
-// Shows the stations and relays (latency) or targets (access) being edited on the map.
+// Shows the stations, relays, and targets being edited on the map, of those that
+// the selected analysis takes.
 export function renderSiteEntities() {
   if (!siteSource) {
     return;
@@ -205,10 +346,14 @@ export function renderSiteEntities() {
       label: { text: name, font: "11px sans-serif", pixelOffset: new Cesium.Cartesian2(8, 0), horizontalOrigin: Cesium.HorizontalOrigin.LEFT, style: Cesium.LabelStyle.FILL_AND_OUTLINE, outlineWidth: 2, disableDepthTestDistance: 1e12 }
     });
   }
-  if (type == "latency") {
+  if (type == "latency" || (type == "tasking" && tasksThroughStations())) {
+    // (as in the animation of each analysis)
+    const color = Cesium.Color.fromCssColorString(type == "latency" ? "#ffd166" : "#c9b8ff");
     _.forEach(design.stations, function(station) {
-      addSite(station.latitude, station.longitude, station.name, { pixelSize: 9, color: Cesium.Color.fromCssColorString("#ffd166") });
+      addSite(station.latitude, station.longitude, station.name, { pixelSize: 9, color: color });
     });
+  }
+  if (type == "latency") {
     _.forEach(design.relays, function(relay) {
       _.forEach(relayLongitudes(relay), function(longitude, i) {
         siteSource.entities.add({
@@ -218,9 +363,9 @@ export function renderSiteEntities() {
         });
       });
     });
-  } else if (type == "access") {
+  } else if (type == "access" || (type == "tasking" && !tasksGrid())) {
     _.forEach(design.targets, function(target, i) {
-      addSite(target.latitude, target.longitude, "Point " + i, { pixelSize: 8, color: Cesium.Color.WHITE });
+      addSite(target.latitude, target.longitude, targetName(target, i), { pixelSize: 8, color: Cesium.Color.WHITE });
     });
   }
 }
@@ -283,10 +428,16 @@ export function setupSites() {
       startMapPick($(this), addPickedTarget);
     }
   });
-  $("#target-add").click(function() { $("#target-dialog").modal("show"); });
-  $("#target-ok").click(function() {
-    addTarget(Number($("#target-latitude").val()), Number($("#target-longitude").val()));
+  $("#target-add").click(function() { openTargetDialog(null); });
+  $("#target-edit").click(function() { openTargetDialog(design.targets[selectedTarget]); });
+  $("#target-ok").click(saveTarget);
+  $("#target-list-open").click(function() {
+    $("#target-list-error").hide();
+    $("#target-list-dialog").modal("show");
   });
+  $("#target-list-ok").click(saveTargetList);
+  // (the list shows the requests of targets only for tasking)
+  $("#analysis-type").change(renderTargets);
   $("#target-delete").click(function() {
     selectedTarget = removeSelected(design.targets, selectedTarget);
     renderTargets();

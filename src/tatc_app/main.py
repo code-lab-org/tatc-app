@@ -30,6 +30,7 @@ from tatc_app.soundings.router import router as soundings_router
 from tatc_app.swaths.router import router as swaths_router
 from tatc_app.sweep.router import router as sweep_router
 from tatc_app.system_catalog.router import router as system_catalog_router
+from tatc_app.tasking.router import router as tasking_router
 from tatc_app.tracking.router import router as tracking_router
 from tatc_app.validation.router import router as validation_router
 
@@ -83,6 +84,7 @@ for router, prefix in [
     (latency_router, "/analyze"),
     (soundings_router, "/analyze"),
     (sweep_router, "/analyze"),
+    (tasking_router, "/analyze"),
     (designs_router, "/designs"),
     (runs_router, "/runs"),
 ]:
