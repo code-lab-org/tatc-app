@@ -26,6 +26,7 @@ from tatc.catalog import get_transmitters
 from tatc.constants import EARTH_MEAN_RADIUS
 from tatc.schemas import LimbSounder, OccultationReceiver, Satellite
 
+from .. import limits
 from ..analysis.schemas import EventResponseOptions
 from ..analysis.summary import Weighting
 from ..analysis.tasks import combine_animation, tag, untag
@@ -237,6 +238,10 @@ def observe_points(
         radius (float): The great-circle distance (meters).
         epoch (datetime.datetime): The start of the analysis period.
 
+    Raises:
+        ValueError: if there are too many, which the endpoint cannot tell of
+            points where soundings are more frequent than over the globe.
+
     Returns:
         geopandas.GeoDataFrame: The observations (see `OBSERVATION_COLUMNS`).
     """
@@ -248,14 +253,19 @@ def observe_points(
         )
     )
     chord = 2 * np.sin(radius / EARTH_MEAN_RADIUS / 2)
-    near = tree.query_ball_point(
-        _unit_vectors(points.geometry.x.to_numpy(), points.geometry.y.to_numpy()),
-        chord,
-        return_sorted=True,
-    )
-    counts = [len(indices) for indices in near]
-    if sum(counts) == 0:
+    places = _unit_vectors(points.geometry.x.to_numpy(), points.geometry.y.to_numpy())
+    # (counted before they are listed, which takes memory for each)
+    counts = tree.query_ball_point(places, chord, return_length=True)
+    total = int(counts.sum())
+    if total == 0:
         return empty_frame(OBSERVATION_COLUMNS)
+    if total > limits.MAX_SOUNDING_OBSERVATIONS:
+        raise ValueError(
+            f"Too many observations of points by soundings: {total:,} (at most "
+            f"{limits.MAX_SOUNDING_OBSERVATIONS:,}). Use fewer points, a smaller "
+            "radius, or a shorter period."
+        )
+    near = tree.query_ball_point(places, chord, return_sorted=True)
     point = np.repeat(np.arange(len(points)), counts)
     found = soundings.iloc[np.concatenate(near).astype(int)]
     source = found["source"].to_numpy()

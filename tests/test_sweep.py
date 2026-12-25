@@ -278,6 +278,21 @@ class SweepTestCase(TatcTestCase):
             ("cannot be swept", (0, "orbit.type", ["tle"])),
             ("is of system 1", (1, "number_satellites", [2])),
             ("may be swept once", altitude, altitude),
+            (
+                "'resources.dry_mass' is part of 'resources'",
+                (0, "resources", [1, 2]),
+                (0, "resources.dry_mass", [1, 2]),
+            ),
+            (
+                "'orbit.mean_altitude' is part of 'orbit'",
+                altitude,
+                (0, "orbit", [1, 2]),
+            ),
+            (
+                "may be swept once",
+                (0, "instruments.0.field_of_regard", [90]),
+                (0, "instruments.00.field_of_regard", [80]),
+            ),
             ("must differ", (0, "number_satellites", [2, 2])),
             ("No design of the sweep is valid", (0, "number_planes", [9])),
             ("should match pattern", (0, "orbit..mean_altitude", [1])),
@@ -286,6 +301,13 @@ class SweepTestCase(TatcTestCase):
         ):
             with self.subTest(message=message, parameters=parameters):
                 self.assert_invalid(message, *parameters)
+        # (without resources, so that there is no property of them to find)
+        self.assert_invalid(
+            "is part of",
+            (0, "resources", [1, 2]),
+            (0, "resources.dry_mass", [1, 2]),
+            satellites=[self.fleet.model_copy(update={"resources": None})],
+        )
         self.assert_invalid("at least 1 item")
         self.assert_invalid("at most 4 items", *[altitude] * 5)
         self.assert_invalid("missionYears", altitude, costs={"development": 1})
@@ -348,6 +370,18 @@ class SweepTestCase(TatcTestCase):
         # higher orbits need more propellant to leave
         self.assertGreater(high["size"]["launch_mass"], size["launch_mass"])
         self.assertGreater(high["size"]["cost"]["launch"], cost["launch"])
+
+    def test_names_of_swept_systems(self):
+        # (a satellite and a constellation, whose members have other names)
+        satellites = [self.fleet, Satellite(name="Fleet", orbit=self.orbit)]
+        satellites[1].instruments = self.fleet.instruments
+        altitude = [(i, "orbit.mean_altitude", [500e3, 600e3]) for i in range(2)]
+        self.assert_invalid(
+            "'Fleet' is the name of several", *altitude, satellites=satellites
+        )
+        # only one is sized
+        result = self.sweep(altitude[0], satellites=satellites)
+        self.assertEqual(result["summary"]["designs"][0]["size"]["planes"], 2)
 
     def test_violations_and_missing(self):
         # (with no propulsion to hold its orbit)

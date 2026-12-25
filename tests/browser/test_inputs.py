@@ -3,6 +3,8 @@ Browser tests of the inputs of analyses: their validation, and restoring
 the inputs of a saved run when running it again.
 """
 
+import json
+
 from .helpers import (
     add_sites_and_satellite,
     analysis_error,
@@ -155,6 +157,40 @@ def test_run_again_restores_latency_inputs(page):
     assert page.input_value("#crosslinks-links") == "inter-plane"
     for selector, value in inputs.items():
         assert float(page.input_value(selector)) == value
+
+
+def test_import_restores_relays(page):
+    def import_design(**parts):
+        satellites = page.evaluate("() => tatc.design.satellites.map(s => s.system)")
+        design = {"satellites": satellites, **parts}
+        page.set_input_files(
+            "#design-import",
+            {
+                "name": "design.json",
+                "mimeType": "application/json",
+                "buffer": json.dumps(design).encode(),
+            },
+        )
+        page.wait_for_function("() => !document.querySelector('#design-import').value")
+        return page.evaluate(
+            "() => [tatc.design.stations, tatc.design.relays]"
+            ".map(items => items.map(item => item.name))"
+        )
+
+    add_sites_and_satellite(page)
+    open_analysis_tab(page, "latency")
+    page.click("#relay-catalog")
+    page.wait_for_selector("#relays .list-group-item")
+    relay = page.evaluate("() => tatc.design.relays[0]")
+    stations = page.evaluate("() => tatc.design.stations.map(s => s.name)")
+    # relays without stations, which leave those of the design
+    other = {**relay, "name": "Other"}
+    assert import_design(relays=[other]) == [stations, ["Other"]]
+    # neither leaves both
+    assert import_design() == [stations, ["Other"]]
+    # stations without relays, as of a design saved before there were any
+    station = page.evaluate("() => tatc.design.stations[0]")
+    assert import_design(stations=[station]) == [[station["name"]], []]
 
 
 def test_run_again_restores_data_volumes(page):

@@ -395,6 +395,36 @@ class TestSoundings(TatcTestCase):
         with mock.patch.object(limits, "MAX_SOUNDING_OBSERVATIONS", 10):
             self.assertIn("Too many observations", self.post(request))
 
+    def test_limit_of_a_region(self):
+        # the estimate is of points all over the globe, but these are those of the
+        # soundings
+        short = {"hours": 0.2, "radius": 1000e3}
+        soundings = self.analyze(sounding_request(satellite(LIMB), **short)).soundings
+        points = [
+            TatcPoint(id=i, longitude=x, latitude=y)
+            for i, (x, y) in enumerate(zip(soundings.longitude, soundings.latitude))
+        ]
+        request = sounding_request(satellite(LIMB), points=points, **short)
+        observed = sum(
+            f.properties["soundings"] for f in self.analyze(request).points.features
+        )
+        with mock.patch.object(limits, "MAX_SOUNDING_OBSERVATIONS", observed):
+            self.analyze(request)
+        with mock.patch.object(limits, "MAX_SOUNDING_OBSERVATIONS", observed - 1):
+            response = self.client.post(
+                self.path,
+                content=request.model_dump_json(),
+                headers={"Content-Type": "application/json"},
+            )
+            # (the endpoint estimates fewer)
+            self.assertEqual(response.status_code, 200, response.text)
+            result = self.client.get(f"{self.path}/{response.json()['task_id']}")
+        self.assertEqual(result.status_code, 500)
+        self.assertIn(
+            f"Too many observations of points by soundings: {observed:,}",
+            result.json()["detail"],
+        )
+
     def test_invalid_requests(self):
         request = sounding_request(satellite(LIMB)).model_dump(mode="json")
         for changes, message in (

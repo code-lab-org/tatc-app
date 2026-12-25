@@ -175,6 +175,8 @@ export function importDesign(data) {
   });
   if (data && data.stations) {
     design.stations = data.stations;
+  }
+  if (data && (data.stations || data.relays)) {
     // (none in a design saved before there were relays)
     design.relays = data.relays || [];
   }

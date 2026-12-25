@@ -8,7 +8,7 @@ satellites and constellations, each with its coverage, size, and cost.
 import math
 from copy import deepcopy
 from datetime import timedelta
-from itertools import product
+from itertools import combinations, product
 from typing import Annotated, Any, Dict, List, NamedTuple, Optional, Union
 
 from pydantic import (
@@ -325,12 +325,18 @@ class SweepRequest(PeriodRequest):
         """
         Validates the parameters, and the number of designs.
         """
-        targets = [(p.system, p.path) for p in self.parameters]
-        if len(set(targets)) < len(targets):
-            raise ValueError("Each parameter may be swept once.")
+        self._check_overlaps()
         base = [system.model_dump(mode="json") for system in self.satellites]
         for parameter in self.parameters:
             self._check_parameter(parameter, base)
+        # (the sizes and costs of a design are by name)
+        names = [self.satellites[i].name for i in self.get_swept_systems()]
+        for name in names:
+            if names.count(name) > 1:
+                raise ValueError(
+                    f"'{name}' is the name of several satellites or constellations "
+                    "with swept parameters: give each its own."
+                )
         count = math.prod(len(p.values) for p in self.parameters)
         if count > limits.MAX_SWEEP_DESIGNS:
             raise ValueError(
@@ -338,6 +344,24 @@ class SweepRequest(PeriodRequest):
                 f"{limits.MAX_SWEEP_DESIGNS:,}). Sweep fewer values or parameters."
             )
         return self
+
+    def _check_overlaps(self) -> None:
+        """
+        Checks no parameter is the same as, or part of, another.
+
+        Raises:
+            ValueError: if one is.
+        """
+        for pair in combinations(self.parameters, 2):
+            whole, part = sorted(pair, key=lambda p: len(p.keys))
+            if whole.system != part.system:
+                continue
+            if whole.keys == part.keys:
+                raise ValueError("Each parameter may be swept once.")
+            if whole.keys == part.keys[: len(whole.keys)]:
+                raise ValueError(
+                    f"'{part.path}' is part of '{whole.path}': sweep one of them."
+                )
 
     def _check_parameter(self, parameter: SweepParameter, base: List[dict]) -> None:
         """

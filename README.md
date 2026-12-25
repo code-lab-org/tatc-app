@@ -264,8 +264,9 @@ deployment stays responsive. Set these limits for the server:
  * `TATC_MAX_SOUNDINGS`: maximum number of soundings of an analysis, as
    estimated from its instruments and period (default: `250000`)
  * `TATC_MAX_SOUNDING_OBSERVATIONS`: maximum number of observations of points
-   by soundings, as estimated: each sounding observes every point within the
-   radius (default: `2000000`)
+   by soundings: each sounding observes every point within the radius. The
+   server checks an estimate, and the workers the number, so set it for both
+   (default: `2000000`)
  * `TATC_MAX_ACTIVE_ANALYSES`: maximum number of analyses (including orbit
    and ground tracks) each user may have
    running at once (default: `3`; `0` for no limit). Further analyses are
