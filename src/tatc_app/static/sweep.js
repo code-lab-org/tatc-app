@@ -118,7 +118,8 @@ function renderParameters() {
     });
     const input = $("<input type='text'>").addClass("form-control")
       .attr("aria-label", "Values of " + option.field.label)
-      .attr("placeholder", "values, separated by commas")
+      .attr("aria-describedby", "sweep-parameters-help")
+      .attr("placeholder", option.field.type == "time" ? "such as 09:30, 10:30" : "values, or start:end:step")
       .val(parameter.text)
       .on("input", function() {
         parameter.text = this.value;

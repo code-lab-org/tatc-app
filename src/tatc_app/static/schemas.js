@@ -792,8 +792,32 @@ export function formatFieldValues(field, values) {
   }).join(", ");
 }
 
+// The most values of a range (far more than a sweep can have).
+const MAX_RANGE_VALUES = 1000;
+
+// Lists the numbers of a range "start:end:step", with its end if a whole number
+// of steps from its start.
+function parseRange(text) {
+  const parts = text.split(":");
+  const numbers = _.map(parts, Number);
+  if (parts.length != 3 || _.some(parts, function(part) { return part === ""; }) || !_.every(numbers, isFinite)) {
+    throw new Error("Not a range (start:end:step, such as 400:800:50): " + text);
+  }
+  const [start, end, step] = numbers;
+  if (step <= 0 || end < start) {
+    throw new Error("A range goes up from its start to its end, by a step above 0: " + text);
+  }
+  // (with a tolerance, as steps such as 0.1 are not exact)
+  const count = Math.floor((end - start) / step + 1e-6) + 1;
+  if (count > MAX_RANGE_VALUES) {
+    throw new Error("Too many values: " + text);
+  }
+  return _.times(count, function(i) { return Number((start + i * step).toPrecision(12)); });
+}
+
 // Parses values of a field, in its unit, from a list separated by commas or
-// spaces, throwing an error if one is not valid.
+// spaces, throwing an error if one is not valid. Numbers can be ranges
+// ("400:800:50"), but not times, which have colons of their own.
 export function parseFieldValues(field, text) {
   if (field.type == "time") {
     return _.map(_.filter(String(text).split(/[\s,;]+/), Boolean), function(part) {
@@ -803,7 +827,11 @@ export function parseFieldValues(field, text) {
       return _.padStart(part.length <= 5 ? part + ":00" : part, 8, "0");
     });
   }
-  return _.map(parseNumbers(text), function(number) {
+  const parts = _.filter(String(text).trim().replace(/\s*:\s*/g, ":").split(/[\s,;]+/), Boolean);
+  const numbers = _.flatMap(parts, function(part) {
+    return _.includes(part, ":") ? parseRange(part) : parseNumbers(part);
+  });
+  return _.map(numbers, function(number) {
     if (field.type == "integer" && !Number.isInteger(number)) {
       throw new Error("Not a whole number: " + number);
     }

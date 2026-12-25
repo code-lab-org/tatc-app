@@ -195,6 +195,50 @@ def test_sweep_inputs(page):
     assert page.locator("#sweep-parameters select").count() == 1
 
 
+def test_sweep_ranges(page):
+    open_sweep(page)
+    assert "start:end:step" in page.inner_text("#sweep-parameters-help")
+    add_parameter(page, "orbit.mean_altitude", "400:800:50")
+    values = page.locator("#sweep-parameters input").first
+    count = page.locator("#sweep-count")
+    assert count.inner_text() == "9 designs"
+    # ranges mix with values, and stop before an end that is not on a step
+    values.fill("350, 400 : 470 : 25; 900")
+    assert count.inner_text() == "5 designs"
+    add_parameter(page, "number_satellites", "2:4:2")
+    assert count.inner_text() == "10 designs"
+
+    def run_error() -> str:
+        page.click("#analysis-run")
+        return page.inner_text("#analysis-error")
+
+    for text, error in (
+        ("400:800", "Not a range"),
+        ("400::50", "Not a range"),
+        ("400:x:50", "Not a range"),
+        ("800:400:50", "goes up"),
+        ("400:800:0", "goes up"),
+        ("0:1000000000:1", "Too many values"),
+        ("400:500:50, 450", "repeat"),
+    ):
+        values.fill(text)
+        assert error in run_error(), text
+        assert count.inner_text() == ""
+    values.fill("400")
+    page.locator("#sweep-parameters input").nth(1).fill("1:2:0.5")
+    assert "Not a whole number" in run_error()
+    # the request has every value, in SI units
+    page.locator("#sweep-parameters input").nth(1).fill("4")
+    values.fill("500.1:500.3:0.1")
+    with page.expect_request("**/analyze/sweep") as request:
+        page.click("#analysis-run")
+    parameters = request.value.post_data_json["parameters"]
+    assert parameters[0]["values"] == [500100, 500200, 500300]
+    page.wait_for_selector("#results-dialog.show", timeout=ANALYSIS_TIMEOUT)
+    wait_for_dialog(page, "#results-dialog")
+    close_dialog(page, "#results-dialog")
+
+
 def test_pareto_front(page):
     # the front of the chart is that of the TAT-C library
     generator = random.Random(1)

@@ -54,7 +54,8 @@ by `__version__` in `src/tatc_app/__init__.py`.
     default), as estimated. Update the server and workers together.
 - Design sweeps (`/analyze/sweep`, and Design Sweep on the Analysis tab): the
   coverage of a region, and any event response, of every combination of values of
-  up to four parameters of a design, with the size of the spacecraft that vary
+  up to four parameters of a design (listed, or as a range such as `400:800:50`),
+  with the size of the spacecraft that vary
   and, from the costs given, the cost of their development, production, launch,
   and operations. The results compare the designs by two metrics, mark those that
   no other beats, and set the design to one chosen. A saved sweep keeps all of its

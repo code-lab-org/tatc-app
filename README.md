@@ -83,6 +83,8 @@ common to the design, and responds at once.
 
 A design sweep varies up to four parameters of the satellites and constellations
 of a design, such as an altitude, a number of satellites, and a field of regard.
+In the web app, list the values of each separated by commas (`500, 600, 700`), or
+as a range of `start:end:step` (`500:700:100`).
 The web app compares its designs by two metrics, marks those that no other design
 beats (the Pareto front), and applies the one chosen to the current design. TAT-C
 has no costs of its own: a sweep estimates the cost of each design from those
