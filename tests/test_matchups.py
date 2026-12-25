@@ -372,6 +372,61 @@ class TestMatchupAnalysis(TatcTestCase):
         matchups = [i for i in ids if i.startswith("flight/0/matchup")]
         self.assertGreater(len(matchups), 1)
 
+    def test_parallel_lines(self):
+        # a flight back and forth across a swath much narrower than its lines
+        lines = [
+            Waypoint(latitude=40 + 0.15 * i, longitude=x)
+            for i in range(12)
+            for x in ((-100, -92) if i % 2 else (-92, -100))
+        ]
+        flight = Flight(
+            name="Lines", waypoints=lines, start=START + 6 * HOUR, ground_speed=300
+        )
+        narrow = Instrument(name="Narrow", field_of_regard=20)
+        orbit = CircularOrbit(mean_altitude=600e3, inclination=98, epoch=START)
+        result = self.analysis_result(
+            "/analyze/matchups",
+            matchup_request(
+                satellites=[
+                    WalkerConstellation(
+                        name="Walker",
+                        orbit=orbit,
+                        number_satellites=6,
+                        number_planes=6,
+                        instruments=[narrow],
+                    )
+                ],
+                flights=[flight],
+                max_time_difference=10 * HOUR,
+            ),
+            MatchupAnalysisResult,
+        )
+        [path] = result.flights
+        self.assertGreater(max(len(m.parts) for m in path.matchups), 3)
+        for matchup in path.matchups:
+            ends = [time for part in matchup.parts for time in part]
+            self.assertEqual(ends, sorted(ends))
+            for time, end in (
+                (matchup.flight_start, ends[0]),
+                (matchup.flight_end, ends[-1]),
+            ):
+                self.assertAlmostEqual((time - START).total_seconds(), end, places=3)
+            # (each part extends halfway to the next samples)
+            flown = 300 * sum(end - start for start, end in matchup.parts)
+            step = path.length / 1000
+            self.assertLess(
+                abs(matchup.length - flown), 1.1 * step * len(matchup.parts)
+            )
+        # the animation shows only the parts in common
+        shown = [
+            packet["polyline"]["positions"]["cartographicDegrees"]
+            for packet in self.get_json(f"/analyze/matchups/{self.task_id}/czml")
+            if packet["id"].startswith("flight/0/matchup/")
+        ]
+        length = sum(GEOD.line_length(line[::3], line[1::3]) for line in shown)
+        self.assertGreater(len(shown), len(path.matchups))
+        self.assertLessEqual(length, sum(m.length for m in path.matchups) * 1.01)
+
     def test_antimeridian(self):
         # coverage across the antimeridian is of two polygons
         radar = RadarStation(name="Fiji", latitude=-17, longitude=179.5)
@@ -470,6 +525,8 @@ class TestInvalidMatchups(TatcTestCase):
         self.check(
             "must end within", flights=[{**flight, "start": "2026-07-01T23:00:00Z"}]
         )
+        for speed in (1e-2, 1e-5, 1e-9):
+            self.check("must end within", flights=[{**flight, "ground_speed": speed}])
         self.check("must be unique", flights=[flight, flight])
         self.check(
             "two different waypoints",

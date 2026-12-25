@@ -192,8 +192,8 @@ export function writeMatchups(request) {
   }
   $("#matchups-region-enabled").prop("checked", Boolean(request.region));
   $("#matchups-targets-enabled").prop("checked", !_.isEmpty(request.sites));
-  $("#matchups-radar-height").val(inputNumber(request.radar_height / 1000));
-  $("#matchups-difference").val(inputNumber(request.max_time_difference / 60));
+  $("#matchups-radar-height").val(inputNumber(_.defaultTo(request.radar_height, 3000) / 1000));
+  $("#matchups-difference").val(inputNumber(_.defaultTo(request.max_time_difference, 3600) / 60));
   refreshAnalysisInputs();
 }
 

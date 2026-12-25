@@ -272,7 +272,9 @@ def _match_passes(
         for _, group in own.groupby(passes):
             samples = np.unique(group["sample"])
             closest = group.loc[group["gap"].idxmin()]
-            times = path["time"].iloc[[samples[0], samples[-1]]]
+            # runs of neighboring samples
+            runs = np.split(samples, np.flatnonzero(np.diff(samples) > 1) + 1)
+            parts = [path["time"].iloc[[run[0], run[-1]]].tolist() for run in runs]
 
             def at(value: float) -> datetime:
                 return epoch + timedelta(seconds=float(value))
@@ -283,8 +285,9 @@ def _match_passes(
                     "instrument": _join_names(group["instrument"]),
                     "start": at(group["start"].min()),
                     "end": at(group["end"].max()),
-                    "flight_start": at(times.iloc[0]),
-                    "flight_end": at(times.iloc[1]),
+                    "flight_start": at(parts[0][0]),
+                    "flight_end": at(parts[-1][1]),
+                    "parts": parts,
                     "time_difference": round(float(closest["gap"]), 1),
                     "length": float(path["length"].iloc[samples].sum()),
                     "elevation": round(float(closest["platform_alt"]), 2),

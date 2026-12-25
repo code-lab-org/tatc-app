@@ -73,7 +73,13 @@ def check_platforms(request: MatchupAnalysisRequest, platforms: Platforms) -> No
             "fewer satellites, or a shorter period."
         )
     for flight in request.flights:
-        end = get_trajectory(flight).time[-1]
+        try:
+            end = get_trajectory(flight).time[-1]
+        except OverflowError as error:
+            raise ValueError(
+                f"The flight {flight.name} must end within the analysis period: it "
+                "is too slow."
+            ) from error
         if end > request.end:
             raise ValueError(
                 f"The flight {flight.name} must end within the analysis period: it "
@@ -159,8 +165,8 @@ def _flight_packets(
 ) -> List[dict]:
     """
     Builds the CZML packets of a flight: its path, the aircraft, and the parts of
-    the path in common with satellites (in the color of each), once both the
-    satellite and the aircraft have passed.
+    the path in common with satellites (in the color of each), once the satellite
+    begins to observe them and the aircraft is there.
     """
     epoch = result.tracks.epoch
     end = epoch + timedelta(seconds=result.summary.duration)
@@ -190,23 +196,24 @@ def _flight_packets(
             "label": label_graphics(flight.name, FLIGHT_COLOR),
         },
     ]
-    for j, matchup in enumerate(flight.matchups):
-        first, last = (
-            (time - epoch).total_seconds()
-            for time in (matchup.flight_start, matchup.flight_end)
-        )
+    parts = [
+        (f"{j}/{k}", matchup, first, last)
+        for j, matchup in enumerate(flight.matchups)
+        for k, (first, last) in enumerate(matchup.parts)
+    ]
+    for label, matchup, first, last in parts:
         part = [
             value
             for i in range(0, len(positions), 4)
             if first - 0.1 <= positions[i] <= last + 0.1
             for value in positions[i + 1 : i + 4]
         ]
-        shown = max(matchup.start, matchup.flight_start)
+        shown = max(matchup.start, epoch + timedelta(seconds=first))
         if len(part) < 6 or shown >= end:
             continue
         packets.append(
             {
-                "id": f"flight/{index}/matchup/{j}",
+                "id": f"flight/{index}/matchup/{label}",
                 "name": f"{flight.name} and {matchup.satellite} in common",
                 "availability": interval(shown, end),
                 "polyline": {

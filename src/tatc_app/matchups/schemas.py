@@ -8,7 +8,7 @@ validate or complement theirs.
 
 from datetime import timedelta
 from enum import Enum
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 from geojson_pydantic import FeatureCollection
 from pydantic import AwareDatetime, BaseModel, Field, model_validator
@@ -216,6 +216,12 @@ class FlightMatchup(BaseModel):
     )
     flight_end: AwareDatetime = Field(
         ..., description="Time of the aircraft at the last place in common."
+    )
+    parts: List[Tuple[float, float]] = Field(
+        ...,
+        description="Times (seconds since the start of the analysis) of the aircraft "
+        "at the ends of each part of its path in common: several if it leaves the "
+        "ground that the satellite observes and returns, as in parallel lines.",
     )
     time_difference: float = Field(
         ...,
