@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from msgpack_asgi import MessagePackMiddleware
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.responses import Response
+from tatc import __version__ as tatc_version
 
 from tatc_app import __version__
 from tatc_app.auth import authenticator, current_user
@@ -49,6 +50,19 @@ app = FastAPI(
     description="Modeling tool for pre-Phase A architecture analysis for Earth science space missions.",
     version=__version__,
 )
+
+
+def get_openapi() -> dict:
+    """
+    Gets the OpenAPI schema, with the version of the TAT-C library, which the
+    frontend shows.
+    """
+    schema = FastAPI.openapi(app)
+    schema["info"]["x-tatc-version"] = tatc_version
+    return schema
+
+
+app.openapi = get_openapi
 # Add MessagePack middleware to respond with MessagePack to requests that
 # accept it (`Accept: application/x-msgpack`, the type documented by the API;
 # msgpack-asgi otherwise expects `application/vnd.msgpack`)

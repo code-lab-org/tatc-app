@@ -140,6 +140,8 @@ by `__version__` in `src/tatc_app/__init__.py`.
 
 - Saved runs migrate to version 3 of the database schema on first use, with no
   version of TAT-C for existing runs.
+- The Information tab shows the version of TAT-C installed on the server, also
+  the `x-tatc-version` of the OpenAPI schema, rather than a fixed one.
 - Require TAT-C 3.12 (>= 3.12.0, < 3.13). Update workers with the server.
   Some results change, so runs saved before differ from new ones:
   - The points of Fibonacci lattices, and of the last row and column of

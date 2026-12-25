@@ -439,6 +439,7 @@ export function setupIndex() {
   initializeDrawer();
   $.get("/openapi.json").done(function(api) {
     $("#app-version").text(api.info.version);
+    $("#tatc-version").text(api.info["x-tatc-version"]);
   });
   $("#logout-link").click(function(e) {
     e.preventDefault();

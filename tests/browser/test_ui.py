@@ -4,6 +4,10 @@ module's handlers run at least once (the `page` fixture fails a test on any
 script error, such as a missing import).
 """
 
+import tatc
+
+import tatc_app
+
 from .helpers import (
     close_dialog,
     open_analysis_tab,
@@ -18,6 +22,12 @@ from .helpers import (
 def open_dialog(page, opener: str, dialog: str) -> None:
     page.click(opener)
     wait_for_dialog(page, dialog)
+
+
+def test_versions(page):
+    page.wait_for_function("() => document.querySelector('#tatc-version').textContent")
+    assert page.text_content("#app-version") == tatc_app.__version__
+    assert page.text_content("#tatc-version") == tatc.__version__
 
 
 def test_satellite_editor_and_catalogs(page):
