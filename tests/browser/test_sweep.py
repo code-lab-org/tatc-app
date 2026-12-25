@@ -239,6 +239,33 @@ def test_sweep_ranges(page):
     close_dialog(page, "#results-dialog")
 
 
+def test_sweep_menus_are_dark(page):
+    # Bootstrap's custom selects look like the other menus of a dark panel
+    open_sweep(page)
+    page.click("#sweep-add")
+    page.locator("#sweep-parameters input").focus()
+
+    def colors(selector: str) -> list:
+        return page.evaluate(
+            """(selector) => {
+                const style = getComputedStyle(document.querySelector(selector));
+                return [style.color, style.backgroundColor, style.borderTopColor];
+            }""",
+            selector,
+        )
+
+    expected = colors("#analysis-type")
+    # (their colors change gradually, once they lose the focus)
+    page.wait_for_function(
+        """(color) => getComputedStyle(
+            document.querySelector("#sweep-parameters select")
+        ).borderTopColor === color""",
+        arg=expected[2],
+    )
+    assert colors("#sweep-parameters select") == expected
+    assert colors("#event-response-deadline-unit") == expected
+
+
 def test_pareto_front(page):
     # the front of the chart is that of the TAT-C library
     generator = random.Random(1)
