@@ -68,7 +68,11 @@ def resolve_requests(
             `onset`, `expires`, `dwell`, and `geometry`.
     """
     if isinstance(requests, PointGenerator):
-        geometry = resolve_points(requests).geometry.to_list()
+        # (points of a region across the antimeridian may have longitudes past it)
+        geometry = [
+            Point(p.x - 360 * ((p.x > 180) - (p.x < -180)), p.y)
+            for p in resolve_points(requests).geometry
+        ]
         requests = [ImagingRequest(latitude=p.y, longitude=p.x) for p in geometry]
     else:
         geometry = [Point(r.longitude, r.latitude, r.elevation) for r in requests]
@@ -135,8 +139,8 @@ def enqueue_tasking_analysis(
     Returns:
         CeleryTask: Queued task.
     """
-    requests = resolve_requests(request.requests)
     try:
+        requests = resolve_requests(request.requests)
         check_requests(request, len(requests))
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error

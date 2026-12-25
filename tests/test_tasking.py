@@ -292,6 +292,21 @@ class TestTasking(TatcTestCase):
         self.assertEqual(result.summary.requests, len(result.requests.features))
         self.assertGreater(result.summary.imaged, 0)
 
+    def test_grid_across_the_antimeridian(self):
+        ring = [[170, -10], [190, -10], [190, 10], [170, 10], [170, -10]]
+        result = self.analyze(
+            PointGenerator(
+                method=PointGeneratorMethod.equally_spaced,
+                distance=500e3,
+                mask={"type": "Polygon", "coordinates": [ring]},
+            )
+        )
+        longitudes = [f.geometry.coordinates[0] for f in result.requests.features]
+        self.assertTrue(all(170 <= abs(x) <= 180 for x in longitudes), longitudes)
+        self.assertLess(min(longitudes), 0)
+        self.assertGreater(max(longitudes), 0)
+        self.assertGreater(result.summary.imaged, 0)
+
     def test_limits(self):
         def post(request) -> str:
             response = self.client.post(
