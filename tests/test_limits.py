@@ -3,13 +3,14 @@ import os
 from datetime import datetime, timedelta, timezone
 from unittest import mock
 
-import numpy as np
 from celery.backends.redis import RedisBackend
 from celery.exceptions import TimeoutError as CeleryTimeoutError
 from fastapi import HTTPException
 from shapely.geometry import box
-from tatc.constants import EARTH_MEAN_RADIUS
-from tatc.generation._grid import generate_indices_uniform_spacing
+from tatc.generation import (
+    generate_cells_uniform_spacing,
+    generate_points_uniform_spacing,
+)
 from tatc.schemas import GeneralPerturbationsOrbit, Instrument, Point, Satellite
 
 from tatc_app import limits
@@ -109,21 +110,31 @@ class GenerationLimitsTestCase(TatcTestCase):
         result.revoke.assert_called_once()
 
     def test_count_uniform_candidates(self):
-        # the count must agree with the grid TAT-C generates
-        masks = [None, box(-112, 33, -111, 34), box(100, -50, 179.5, 10)]
-        for distance in (50e3, 333e3, 1000e3):
+        # the count must agree with the cells TAT-C generates (none are clipped
+        # away from a box), and be no less than the points
+        masks = [
+            None,
+            box(-112, 33, -111, 34),
+            box(100, -50, 179.5, 10),
+            box(170, -10, 190, 10),  # across the antimeridian
+            box(-200, 80, -175, 90),
+        ]
+        for distance in (333e3, 1000e3, 3000e3):
             for mask in masks:
                 for strips in (None, "lat", "lon"):
                     with self.subTest(distance=distance, mask=mask, strips=strips):
-                        theta = np.degrees(distance / EARTH_MEAN_RADIUS)
                         self.assertEqual(
                             count_uniform_candidates(distance, mask, strips),
                             len(
-                                generate_indices_uniform_spacing(
-                                    theta, theta, mask, strips
+                                generate_cells_uniform_spacing(
+                                    distance, mask=mask, strips=strips
                                 )
                             ),
                         )
+                self.assertGreaterEqual(
+                    count_uniform_candidates(distance, mask),
+                    len(generate_points_uniform_spacing(distance, mask=mask)),
+                )
 
 
 class CoverageTestCase(TatcTestCase):
@@ -160,6 +171,11 @@ class AnalysisLimitsTestCase(CoverageTestCase):
 
 
 class ActiveAnalysesTestCase(CoverageTestCase):
+    def setUp(self):
+        super().setUp()
+        # (analyses of earlier tests of the process may still be tracked)
+        analysis_quota._running.clear()  # pylint: disable=protected-access
+
     def tearDown(self):
         super().tearDown()
         analysis_quota._running.clear()  # pylint: disable=protected-access

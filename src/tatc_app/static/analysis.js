@@ -11,25 +11,34 @@ import { getFilteredInputs } from "./filter.js";
 import { formatNumber, fromDateTimeInput, stopMapPick, toDateTimeInput } from "./index.js";
 import { clearCzmlLayer, createColorScale, getCzmlLayer, loadCzmlLayer, renderColorbar, setClock, showCzmlLayer } from "./layers.js";
 import { canCompareRuns, openRunsDialog } from "./library.js";
+import { updateMatchupPanels } from "./matchups.js";
 import { getArcType, showRegion, updateRegionControls } from "./region.js";
 import { renderSiteEntities, siteSource } from "./sites.js";
+import { SoundingLayer } from "./sounding-layer.js";
 import { TargetLayer } from "./target-layer.js";
+import { updateTaskingPanels } from "./tasking.js";
 import { cancelAnalysis, runAnalysis } from "./tasks.js";
 import { COVERAGE_TERMS } from "./terms.js";
 import { viewer } from "./viewer.js";
 
 export let analysisResult = null; // {type, result, taskId, payload, design, duration}
 let targetLayer = null;
+let soundingLayer = null;
 
 function hasTargetLayer(type) {
   return ANALYSES[type].targetLayer;
 }
 
+// Tests whether the viewer animates the results of a type.
+function isAnimated(type) {
+  return ANALYSES[type].animated !== false;
+}
+
 // Tests whether an analysis of a type uses the region (swaths, if limited to
-// it).
+// it, tasking, if of its grid, and matchups, if of the stations in it).
 export function usesRegion(type) {
   const region = ANALYSES[type].region;
-  return region === "optional" ? $("#swaths-region-enabled").is(":checked") : region;
+  return _.isFunction(region) ? region() : region;
 }
 
 export function getAnalysisType() {
@@ -90,8 +99,13 @@ function clearAnalysisLayers() {
     targetLayer.destroy();
     targetLayer = null;
   }
+  if (soundingLayer) {
+    soundingLayer.destroy();
+    soundingLayer = null;
+  }
   clearCzmlLayer("analysis");
   showLegend(false);
+  $("#tasking-legend").hide();
 }
 
 // Shows (or hides) the legend of the target layer in the display panel: the
@@ -105,11 +119,12 @@ function showLegend(show) {
 function renderLegend(type, scale, unit) {
   $(".legend-mode").hide();
   $("#" + type + "-mode").show();
+  $("#legend-soundings-control").toggle(Boolean(soundingLayer));
   renderColorbar($("#legend-colorbar"), scale);
   $("#legend-min").text(formatNumber(scale.min) + " " + unit);
   $("#legend-max").text(formatNumber(scale.max) + " " + unit);
   $(".colorbar-unit").text(unit);
-  showLegend(true);
+  showLegend(targetLayer.points.length > 0);
 }
 
 // Tests whether an analysis includes a satellite or constellation since
@@ -137,9 +152,22 @@ function showAnalysisLayers(show) {
   if (targetLayer) {
     targetLayer.show(show);
   }
+  if (soundingLayer) {
+    soundingLayer.show(show && $("#legend-soundings").is(":checked"));
+  }
   showCzmlLayer("analysis", show);
   // the target layer shows a legend
-  showLegend(show && Boolean(targetLayer));
+  showLegend(show && Boolean(targetLayer) && targetLayer.points.length > 0);
+  showTaskingLegend(show);
+}
+
+// Shows (or hides) the legend of the requests of tasking results.
+function showTaskingLegend(show) {
+  const tasking = show && Boolean(analysisResult) && analysisResult.type == "tasking";
+  $("#tasking-legend").toggle(tasking);
+  if (tasking) {
+    $("#tasking-legend-stations").toggle(analysisResult.result.stations.length > 0);
+  }
 }
 
 // Sets the clock to the results: the analysis period for results with a
@@ -186,10 +214,30 @@ function rangeOfValues(property, scale) {
   };
 }
 
+// The display modes of the event response of points (only of results that
+// assess it).
+const RESPONSE_DISPLAY_MODES = [
+  {
+    value: "response", label: "Mean event response (final)", unit: "h",
+    eventResponse: true, reverse: true, property: "response", scale: 1 / 3600,
+    range: rangeOfValues("response", 1 / 3600)
+  },
+  {
+    value: "max-response", label: "Longest event response (final)", unit: "h",
+    eventResponse: true, reverse: true, property: "max_response", scale: 1 / 3600,
+    range: rangeOfValues("max_response", 1 / 3600)
+  },
+  {
+    value: "within-deadline", label: "Events within deadline (final)", unit: "%",
+    deadline: true, property: "within_deadline", scale: 100,
+    range: function() { return [0, 100]; }
+  }
+];
+
 // The display modes of coverage-like results (see `COVERAGE_TERMS`), with
 // the names of their events (such as "observations"): of their counts, the
-// time since and between them, their sampling sufficiency, and their ground
-// sample sizes (only of results that assess them).
+// time since and between them, their sampling sufficiency, their ground
+// sample sizes, and their event response (only of results that assess them).
 function coverageDisplayModes(terms, event) {
   return [
     {
@@ -246,10 +294,10 @@ function coverageDisplayModes(terms, event) {
       sampleSize: true, reverse: true, property: "sample_size_min", scale: 1 / 1000,
       range: rangeOfValues("sample_size_min", 1 / 1000)
     }
-  ];
+  ].concat(RESPONSE_DISPLAY_MODES);
 }
 
-// The display modes of coverage, coincidence, and latency results (in the
+// The display modes of coverage, coincidence, sounding, matchup, and latency results (in the
 // order of their selects). An animated mode computes the value of each point
 // at a time from the target layer, and a final mode shows a (scaled)
 // property of each point and cell. `range(features)` gives the default color
@@ -258,6 +306,37 @@ function coverageDisplayModes(terms, event) {
 const DISPLAY_MODES = {
   coverage: coverageDisplayModes(COVERAGE_TERMS.coverage, "observation"),
   coincidence: coverageDisplayModes(COVERAGE_TERMS.coincidence, "coincidence"),
+  soundings: [{
+    value: "soundings", label: "Soundings within the radius (final)", unit: "",
+    property: "soundings",
+    range: rangeFromZero("soundings")
+  }].concat(coverageDisplayModes(COVERAGE_TERMS.soundings, "sounding")),
+  matchups: [
+    {
+      value: "matchups", label: "Matchups so far (animated)", unit: "",
+      range: rangeFromZero("matchups"),
+      pointValue: function(i, t) { return targetLayer.countStarted(i, t); }
+    },
+    {
+      value: "since", label: "Time since last matchup (animated)", unit: "h",
+      reverse: true,
+      range: function(features) {
+        const intervals = finiteValues(features, "interval", 1 / 3600);
+        return [0, intervals.length ? Math.max(1, _.max(intervals)) : analysisResult.duration / 3600];
+      },
+      pointValue: function(i, t) { return targetLayer.timeSince(i, t) / 3600; }
+    },
+    {
+      value: "interval", label: "Mean time between matchups (final)", unit: "h",
+      reverse: true, property: "interval", scale: 1 / 3600,
+      range: rangeOfValues("interval", 1 / 3600)
+    },
+    {
+      value: "final-matchups", label: "Number of matchups (final)", unit: "",
+      property: "matchups",
+      range: rangeFromZero("matchups")
+    }
+  ],
   latency: [
     {
       value: "pending", label: "Observations awaiting downlink (animated)", unit: "",
@@ -269,20 +348,25 @@ const DISPLAY_MODES = {
       value: "latency", label: "Mean data latency (final)", unit: "h",
       reverse: true, property: "latency", scale: 1 / 3600,
       range: rangeOfValues("latency", 1 / 3600)
-    }
+    },
+    ...RESPONSE_DISPLAY_MODES
   ]
 };
 
 // Lists the display modes of results of a type: those of sampling
-// sufficiency and of ground sample sizes only if the results assess them.
+// sufficiency, ground sample sizes, and event response (with a deadline)
+// only if the results assess them.
 // Keeps the selected mode if it is listed.
 function updateDisplayModes(type, result) {
   const select = $("#" + type + "-mode");
   const selected = select.val();
   const summary = (result && result.summary) || {};
+  const eventResponse = summary.event_response;
   const modes = _.filter(DISPLAY_MODES[type], function(mode) {
     return (!mode.sufficiency || Boolean(summary.sufficiency)) &&
-      (!mode.sampleSize || Boolean(summary.sample_size));
+      (!mode.sampleSize || Boolean(summary.sample_size)) &&
+      (!mode.eventResponse || Boolean(eventResponse)) &&
+      (!mode.deadline || Boolean(eventResponse && eventResponse.deadline));
   });
   fillSelect(select, modes);
   if (_.some(modes, { value: selected })) {
@@ -330,15 +414,25 @@ function readAnalysisRequest(type) {
   if (getSatellites().length == 0) {
     throw new InputError("Add a satellite or constellation in the Design tab.");
   }
-  const inputs = getFilteredInputs();
+  const sounders = Boolean(ANALYSES[type].sounders);
+  const inputs = getFilteredInputs(sounders);
   if (inputs.satellites.length == 0) {
-    throw new InputError("Check at least one satellite and instrument to analyze.");
+    throw new InputError(inputs.skipped.length == 0
+      ? "Check at least one satellite and instrument to analyze."
+      : sounders
+      ? "Check at least one satellite with a sounder (a radio occultation, limb scan, or GNSS reflectometry instrument)."
+      : "The checked satellites carry only sounders, which the Soundings analysis takes.");
+  }
+  if (inputs.skipped.length) {
+    $("#analysis-skipped").text("Leaves out " + inputs.skipped.join(", ") + ", with " +
+      (sounders ? "no sounder." : "only sounders.")).show();
   }
   return ANALYSES[type].readInputs(getBasePayload(inputs));
 }
 
 function runSelectedAnalysis() {
   const type = getAnalysisType();
+  $("#analysis-skipped").hide();
   let payload;
   try {
     payload = readAnalysisRequest(type);
@@ -392,6 +486,9 @@ export function startAnalysis(type, payload, designSnapshot) {
         duration: (new Date(payload.end) - new Date(payload.start)) / 1000
       };
       enableResultButtons(true);
+      // (and so do the sites being edited, which the results may show in colors
+      // of their own)
+      renderSiteEntities();
       if (hasTargetLayer(type)) {
         targetLayer = new TargetLayer({
           points: result.points,
@@ -400,14 +497,26 @@ export function startAnalysis(type, payload, designSnapshot) {
           cellTargets: result.cell_targets,
           arcType: arcType
         });
+        if (result.soundings) {
+          soundingLayer = new SoundingLayer(result);
+          soundingLayer.show($("#legend-soundings").is(":checked"));
+        }
         updateDisplayModes(type, result);
         applyDisplayMode();
+      }
+      if (!isAnimated(type)) {
+        // (the results show in their dialog only)
+        if ($("#nav-analysis-tab").hasClass("active")) {
+          showAnalysisData();
+        }
+        return;
       }
       // the layer is hidden while there are no results of this type (see
       // `changeAnalysisType`), and a loaded layer keeps whether it is shown:
       // show the results' animation, unless another tab is open (opening
       // this tab shows it)
       showCzmlLayer("analysis", $("#nav-analysis-tab").hasClass("active"));
+      showTaskingLegend($("#nav-analysis-tab").hasClass("active"));
       loadCzmlLayer("analysis", endpoint + "/" + taskId + "/czml", { clock: false }).then(function(source) {
         if (!source) {
           return;
@@ -469,9 +578,13 @@ function updateRegionPanel(showResults) {
 
 function changeAnalysisType() {
   const type = getAnalysisType();
+  $("#analysis-skipped").hide();
   $(".analysis-panel").removeClass("shown");
   $(".analysis-panel[data-analysis~='" + type + "']").addClass("shown");
   $("#analysis-description").text(ANALYSES[type].description);
+  updateTaskingPanels(type == "tasking");
+  updateMatchupPanels(type == "matchups");
+  $(".animate-control").toggle(isAnimated(type));
   limitAnimation();
   // picking (region vertices or target points) applies to one analysis type
   stopMapPick();
@@ -480,6 +593,16 @@ function changeAnalysisType() {
   showAnalysisLayers(showResults);
   enableResultButtons(showResults);
   renderSiteEntities();
+}
+
+// Updates the panels as inputs that choose among them change.
+export function refreshAnalysisInputs() {
+  // picking region vertices or target points stops with their panel
+  stopMapPick();
+  const type = getAnalysisType();
+  updateTaskingPanels(type == "tasking");
+  updateMatchupPanels(type == "matchups");
+  updateRegionPanel(Boolean(analysisResult && analysisResult.type == type));
 }
 
 // Fills a select with options ({value, label}).
@@ -519,12 +642,7 @@ export function setupAnalysis() {
     }
     limitAnimation();
   });
-  $("#swaths-region-enabled").change(function() {
-    // picking region vertices stops with the region
-    stopMapPick();
-    const type = getAnalysisType();
-    updateRegionPanel(Boolean(analysisResult && analysisResult.type == type));
-  });
+  $("#swaths-region-enabled").change(refreshAnalysisInputs);
   $("#swaths-coincidence-enabled").change(function() {
     $("#swaths-coincidence-options").toggle($(this).is(":checked"));
   });
@@ -534,9 +652,26 @@ export function setupAnalysis() {
   $("#sufficiency-enabled").change(function() {
     $("#sufficiency-options").toggle($(this).is(":checked"));
   });
+  $("#crosslinks-enabled").change(function() {
+    $("#crosslinks-options").toggle($(this).is(":checked"));
+  });
+  $("#data-flow-enabled").change(function() {
+    $("#data-flow-options").toggle($(this).is(":checked"));
+  });
+  $("#event-response-enabled").change(function() {
+    $("#event-response-options").toggle($(this).is(":checked"));
+  });
+  $("#member-value-enabled").change(function() {
+    $("#member-value-options").toggle($(this).is(":checked"));
+  });
   $("#analysis-run").click(runSelectedAnalysis);
   $("#analysis-data").click(showAnalysisData);
-  $("#coverage-mode, #coincidence-mode, #latency-mode").change(function() {
+  $("#legend-soundings").change(function() {
+    if (soundingLayer) {
+      soundingLayer.show($(this).is(":checked"));
+    }
+  });
+  $("#coverage-mode, #coincidence-mode, #soundings-mode, #latency-mode, #matchups-mode").change(function() {
     $("#colorbar-custom").prop("checked", false);
     $("#colorbar-range").hide();
     applyDisplayMode();

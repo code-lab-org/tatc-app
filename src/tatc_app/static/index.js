@@ -50,6 +50,11 @@ export function isMapPicking(button) {
 
 // --- Selectable lists ---
 
+// the longest time (milliseconds) between the clicks of a double click, and the
+// last click of an item of a list: {list, item, time}
+const DOUBLE_CLICK_TIME = 500;
+let lastItemClick = null;
+
 // Renders a list of items into a list group: `options.renderItem(item, i)`
 // returns the content of an item, clicking an item calls
 // `options.onSelect(i)`, double clicking it calls `options.onOpen(i)` (if
@@ -63,14 +68,18 @@ export function renderSelectableList(container, items, selected, options) {
       .append(options.renderItem(item, i))
       .on("click", function(e) {
         e.preventDefault();
-        options.onSelect(i);
+        // (selecting an item renders the list again, so the browser sees no
+        // double click: its two clicks are on different elements)
+        const last = lastItemClick;
+        lastItemClick = { list: container[0], item: item, time: e.timeStamp };
+        if (options.onOpen && last && last.list === container[0] && last.item === item &&
+            e.timeStamp - last.time < DOUBLE_CLICK_TIME) {
+          lastItemClick = null;
+          options.onOpen(i);
+        } else {
+          options.onSelect(i);
+        }
       });
-    if (options.onOpen) {
-      entry.on("dblclick", function(e) {
-        e.preventDefault();
-        options.onOpen(i);
-      });
-    }
     container.append(entry);
   });
   $(options.buttons).prop("disabled", !(selected >= 0 && selected < items.length));
@@ -123,7 +132,7 @@ export function downloadFile(filename, content, type) {
   setTimeout(function() { URL.revokeObjectURL(url); }, 1000);
 }
 
-function toCsv(columns, rows) {
+export function toCsv(columns, rows) {
   function escape(value) {
     if (value === null || value === undefined) {
       return "";
@@ -308,6 +317,15 @@ export function formatShare(share) {
   return formatValue(100 * share) + "%";
 }
 
+// Formats a volume of data (bits) in bytes, by a unit that suits it (or a
+// given maximum).
+export function formatVolume(bits, max) {
+  const units = ["B", "kB", "MB", "GB", "TB", "PB"];
+  const size = Math.abs(max === undefined ? bits : max) / 8;
+  const power = size >= 1 ? Math.min(Math.floor(Math.log10(size) / 3 + 1e-9), units.length - 1) : 0;
+  return formatValue(bits / 8 / Math.pow(1000, power)) + " " + units[power];
+}
+
 // Formats a length (meters) in kilometers.
 export function formatKilometers(meters) {
   return formatValue(meters / 1000) + " km";
@@ -421,6 +439,7 @@ export function setupIndex() {
   initializeDrawer();
   $.get("/openapi.json").done(function(api) {
     $("#app-version").text(api.info.version);
+    $("#tatc-version").text(api.info["x-tatc-version"]);
   });
   $("#logout-link").click(function(e) {
     e.preventDefault();

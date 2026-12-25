@@ -61,7 +61,7 @@
           <!-- Information -->
           <div class="tab-pane fade show active" id="nav-info" role="tabpanel" aria-labelledby="nav-info-tab">
             <p><strong>Tradespace Analysis Tool for Constellations (TAT-C)</strong>: Mission engineering platform for distributed satellite missions.</p>
-            <p class="small text-muted">Application version <span id="app-version"></span>, based on the <a href="https://github.com/code-lab-org/tatc">TAT-C library</a> version 3.8.</p>
+            <p class="small text-muted">Application version <span id="app-version"></span>, based on the <a href="https://github.com/code-lab-org/tatc">TAT-C library</a> version <span id="tatc-version"></span>.</p>
             <p>Current project team:</p>
             <ul>
               <li>PI: Paul T. Grogan (<a href="mailto:paul.grogan@asu.edu">paul.grogan@asu.edu</a>)</li>
@@ -107,6 +107,9 @@
                 </button>
                 <button type="button" class="btn btn-outline-secondary btn-sm" id="designs-open" title="Save the design to your account, or open a saved design">
                   <i class="fas fa-folder-open"></i> Saved
+                </button>
+                <button type="button" class="btn btn-outline-secondary btn-sm" id="sizing-open" title="Size the spacecraft of the design: propellant, mass, power, and orbit lifetime" data-toggle="modal" data-target="#sizing-dialog">
+                  <i class="fas fa-weight-hanging"></i> Sizing
                 </button>
                 <button type="button" class="btn btn-outline-secondary btn-sm" id="design-export" title="Download the design as a JSON file">
                   <i class="fas fa-file-export"></i> Export
@@ -200,18 +203,47 @@
               </div>
             </div>
 
-            <!-- Region (coverage, coincidence, latency, and swaths over a region) -->
+            <!-- Tasking: which images are requested -->
+            <div class="analysis-panel" data-analysis="tasking">
+              <div class="form-group row">
+                <label for="tasking-requests" class="col-sm-3 col-form-label">Images of</label>
+                <div class="col-sm-9">
+                  <select class="form-control" id="tasking-requests">
+                    <option value="targets" selected>Target points</option>
+                    <option value="grid">Every point of a region's grid</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <!-- Matchups: networks of the catalog (matchups.js) -->
+            <div class="analysis-panel" data-analysis="matchups">
+              <div class="form-group">
+                <label id="matchups-networks-label" class="mb-1">Networks</label>
+                <div class="form-control overflow-auto small" id="matchups-networks" role="group" aria-labelledby="matchups-networks-label"></div>
+              </div>
+              <div class="form-group" id="matchups-region-group">
+                <div class="form-check">
+                  <input type="checkbox" class="form-check-input" id="matchups-region-enabled">
+                  <label for="matchups-region-enabled" class="form-check-label">Only stations in a region</label>
+                </div>
+              </div>
+            </div>
+
+            <!-- Region (coverage, coincidence, latency, and swaths, tasking, or matchups over a region) -->
             <div class="form-group region-panel">
               <div class="row">
                 <label for="region-type" class="col-sm-3 col-form-label">Region</label>
                 <div class="input-group col-sm-6">
                   <select class="form-control" id="region-type">
-                    <option value="conus">Contiguous United States</option>
-                    <option value="USA">United States of America</option>
                     <option value="global">Global</option>
                     <option value="latitude" selected>By Latitude</option>
                     <option value="latlon">By Latitude/Longitude</option>
                     <option value="custom">Custom</option>
+                    <option value="conus">Contiguous United States</option>
+                    <optgroup label="Countries" id="region-countries">
+                      <option value="USA">United States of America</option>
+                    </optgroup>
                   </select>
                   <div class="input-group-append">
                     <button type="button" class="btn btn-secondary" id="region-edit" title="Edit region and grid" data-toggle="modal" data-target="#region-dialog">
@@ -295,8 +327,27 @@
               </div>
             </div>
 
-            <!-- Coverage and coincidence: sampling sufficiency -->
-            <div class="analysis-panel" data-analysis="coverage coincidence">
+            <!-- Soundings -->
+            <div class="analysis-panel" data-analysis="soundings">
+              <div class="form-group row">
+                <label for="soundings-radius" class="col-sm-5 col-form-label" title="Distance from a point within which a sounding observes it">Radius of a sounding</label>
+                <div class="input-group col-sm-7">
+                  <input type="number" min="1" max="2000" value="250" step="any" class="form-control" id="soundings-radius">
+                  <div class="input-group-append"><span class="input-group-text">km</span></div>
+                </div>
+              </div>
+              <div class="form-group row">
+                <label for="soundings-step" class="col-sm-5 col-form-label" title="Time step at which reflections (of GNSS reflectometry receivers) are sampled, each sample being a sounding">Reflections every</label>
+                <div class="input-group col-sm-7">
+                  <input type="number" min="1" max="3600" value="60" step="1" class="form-control" id="soundings-step">
+                  <div class="input-group-append"><span class="input-group-text">s</span></div>
+                </div>
+              </div>
+              <p class="small text-muted">Navigation satellites have idealized orbits from the catalog, so the number and pattern of occultations and reflections are representative, but not each one.</p>
+            </div>
+
+            <!-- Coverage, coincidence, and soundings: sampling sufficiency -->
+            <div class="analysis-panel" data-analysis="coverage coincidence soundings">
               <div class="form-group">
                 <div class="form-check">
                   <input type="checkbox" class="form-check-input" id="sufficiency-enabled">
@@ -384,9 +435,128 @@
               </div>
             </div>
 
-            <!-- Latency -->
-            <div class="analysis-panel" data-analysis="latency">
+            <!-- Matchups: aircraft and radars (matchups.js) -->
+            <div class="analysis-panel" data-analysis="matchups">
               <div class="form-group fill-list">
+                <label for="platforms">Aircraft and Other Radars</label>
+                <div class="input-group">
+                  <div class="list-group form-control p-0 overflow-auto" id="platforms"></div>
+                  <div class="input-group-append btn-group-vertical" role="group">
+                    <button type="button" class="btn btn-secondary btn-sm" id="aircraft-add" title="Add an aircraft"><i class="fas fa-plane"></i></button>
+                    <button type="button" class="btn btn-secondary btn-sm" id="radar-add" title="Add a weather radar"><i class="fas fa-satellite-dish"></i></button>
+                    <button type="button" class="btn btn-secondary btn-sm" id="platform-edit" title="Edit" disabled><i class="fas fa-edit"></i></button>
+                    <button type="button" class="btn btn-secondary btn-sm" id="platform-delete" title="Delete" disabled><i class="fas fa-minus"></i></button>
+                  </div>
+                </div>
+              </div>
+              <div class="form-group">
+                <div class="form-check">
+                  <input type="checkbox" class="form-check-input" id="matchups-targets-enabled">
+                  <label for="matchups-targets-enabled" class="form-check-label" title="Match the target points of the design, as sites of other measurements">Include target points</label>
+                </div>
+              </div>
+            </div>
+
+            <!-- Point access, tasking, and matchups: target points -->
+            <div class="analysis-panel" data-analysis="access tasking matchups">
+              <div class="form-group fill-list" id="targets-panel">
+                <label for="targets">Target Points</label>
+                <div class="input-group">
+                  <div class="list-group form-control p-0 overflow-auto" id="targets"></div>
+                  <div class="input-group-append btn-group-vertical" role="group">
+                    <button type="button" class="btn btn-secondary btn-sm" id="target-pick" title="Add points by clicking the map"><i class="fas fa-map-marker-alt"></i></button>
+                    <button type="button" class="btn btn-secondary btn-sm" id="target-add" title="Add by coordinates"><i class="fas fa-plus"></i></button>
+                    <button type="button" class="btn btn-secondary btn-sm" id="target-list-open" title="Add a list of points"><i class="fas fa-list"></i></button>
+                    <button type="button" class="btn btn-secondary btn-sm" id="target-edit" title="Edit" disabled><i class="fas fa-edit"></i></button>
+                    <button type="button" class="btn btn-secondary btn-sm" id="target-delete" title="Delete" disabled><i class="fas fa-minus"></i></button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Matchups: what counts as one (matchups.js) -->
+            <div class="analysis-panel" data-analysis="matchups">
+              <div class="form-group row" id="matchups-difference-group">
+                <label for="matchups-difference" class="col-sm-5 col-form-label" title="Most time between a satellite's observation of a place and an aircraft there">Time difference</label>
+                <div class="input-group col-sm-7">
+                  <input type="number" min="0" max="1440" value="60" step="any" class="form-control" id="matchups-difference">
+                  <div class="input-group-append"><span class="input-group-text">min</span></div>
+                </div>
+              </div>
+              <div class="form-group row" id="matchups-radar-group">
+                <label for="matchups-radar-height" class="col-sm-5 col-form-label" title="Height at which to evaluate the coverage of radars: their beams rise with distance, so they reach farther at greater heights">Radar height</label>
+                <div class="input-group col-sm-7">
+                  <input type="number" min="0" max="30" value="3" step="any" class="form-control" id="matchups-radar-height">
+                  <div class="input-group-append"><span class="input-group-text">km</span></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Tasking: how satellites turn to targets (tasking.js) -->
+            <div class="analysis-panel" data-analysis="tasking">
+              <div class="form-group row">
+                <label for="tasking-rate" class="col-sm-5 col-form-label" title="Fastest rate at which satellites turn from one target to the next">Turn rate</label>
+                <div class="input-group col-sm-7">
+                  <input type="number" min="0" value="1" step="any" class="form-control" id="tasking-rate">
+                  <div class="input-group-append"><span class="input-group-text">&deg;/s</span></div>
+                </div>
+              </div>
+              <div class="form-group row">
+                <label for="tasking-acceleration" class="col-sm-5 col-form-label" title="How quickly satellites reach that rate (blank for at once)">Acceleration</label>
+                <div class="input-group col-sm-7">
+                  <input type="number" min="0" placeholder="no limit" step="any" class="form-control" id="tasking-acceleration">
+                  <div class="input-group-append"><span class="input-group-text">&deg;/s&sup2;</span></div>
+                </div>
+              </div>
+              <div class="form-group row">
+                <label for="tasking-settle" class="col-sm-5 col-form-label" title="Time after each turn before an image">Time to settle</label>
+                <div class="input-group col-sm-7">
+                  <input type="number" min="0" value="0" step="any" class="form-control" id="tasking-settle">
+                  <div class="input-group-append"><span class="input-group-text">s</span></div>
+                </div>
+              </div>
+              <div class="form-group row">
+                <label for="tasking-dwell" class="col-sm-5 col-form-label" title="Time a satellite points at a target to image it">Time of an image</label>
+                <div class="input-group col-sm-7">
+                  <input type="number" min="0" value="10" step="any" class="form-control" id="tasking-dwell">
+                  <div class="input-group-append"><span class="input-group-text">s</span></div>
+                </div>
+              </div>
+              <div class="form-group row">
+                <label for="tasking-max-images" class="col-sm-5 col-form-label" title="Limit of each satellite, such as for its power or data (blank for none)">Most images in an orbit</label>
+                <div class="input-group col-sm-7">
+                  <input type="number" min="1" placeholder="no limit" step="1" class="form-control" id="tasking-max-images">
+                </div>
+              </div>
+              <div class="form-group row">
+                <label for="tasking-order" class="col-sm-5 col-form-label" title="Which requests to schedule first, as later ones take the time left">Schedule first</label>
+                <div class="col-sm-7">
+                  <select class="form-control" id="tasking-order">
+                    <option value="priority" selected>Highest priority</option>
+                    <option value="flexibility">Fewest opportunities (more images)</option>
+                  </select>
+                </div>
+              </div>
+              <div class="form-group">
+                <div class="form-check">
+                  <input type="checkbox" class="form-check-input" id="tasking-stations-enabled">
+                  <label for="tasking-stations-enabled" class="form-check-label" title="Satellites learn of requests, and deliver images, only at contacts with ground stations">Send requests and images through ground stations</label>
+                </div>
+              </div>
+              <div id="tasking-stations-options" style="display:none">
+              <div class="form-group row">
+                <label for="tasking-command-delay" class="col-sm-5 col-form-label" title="Time from when a request begins until it may be sent to a satellite">Time to plan</label>
+                <div class="input-group col-sm-7">
+                  <input type="number" min="0" value="0" step="any" class="form-control" id="tasking-command-delay">
+                  <div class="input-group-append"><span class="input-group-text">min</span></div>
+                </div>
+              </div>
+              </div>
+            </div>
+
+            <!-- Latency and tasking: ground stations -->
+            <div class="analysis-panel" data-analysis="latency tasking">
+              <div class="form-group fill-list" id="stations-panel">
                 <label for="stations">Ground Stations</label>
                 <div class="input-group">
                   <div class="list-group form-control p-0 overflow-auto" id="stations"></div>
@@ -394,8 +564,74 @@
                     <button type="button" class="btn btn-secondary btn-sm" id="station-add" title="Add"><i class="fas fa-plus"></i></button>
                     <button type="button" class="btn btn-secondary btn-sm" id="station-edit" title="Edit" disabled><i class="fas fa-edit"></i></button>
                     <button type="button" class="btn btn-secondary btn-sm" id="station-delete" title="Delete" disabled><i class="fas fa-minus"></i></button>
+                    <button type="button" class="btn btn-secondary btn-sm" id="station-catalog-open" title="Add stations of ground networks from the catalog" data-toggle="modal" data-target="#station-catalog-dialog"><i class="fas fa-book"></i></button>
                   </div>
                 </div>
+              </div>
+            </div>
+
+            <!-- Latency -->
+            <div class="analysis-panel" data-analysis="latency">
+              <div class="form-group fill-list">
+                <label for="relays">Relays</label>
+                <div class="input-group">
+                  <div class="list-group form-control p-0 overflow-auto" id="relays"></div>
+                  <div class="input-group-append btn-group-vertical" role="group">
+                    <button type="button" class="btn btn-secondary btn-sm" id="relay-add" title="Add a relay of geostationary satellites"><i class="fas fa-plus"></i></button>
+                    <button type="button" class="btn btn-secondary btn-sm" id="relay-edit" title="Edit relay" disabled><i class="fas fa-edit"></i></button>
+                    <button type="button" class="btn btn-secondary btn-sm" id="relay-delete" title="Delete relay" disabled><i class="fas fa-minus"></i></button>
+                    <button type="button" class="btn btn-secondary btn-sm" id="relay-catalog" title="Add NASA's Tracking and Data Relay Satellites (TDRS) from the catalog"><i class="fas fa-book"></i></button>
+                  </div>
+                </div>
+                <div class="small text-muted mt-1" id="relay-status" style="display:none"></div>
+                <div class="small text-muted mt-1" id="relay-note" style="display:none">Relay satellites are always in contact with the ground. Contacts with them can last an hour or more: choose “Immediately” below, or data observed during a contact wait until it ends.</div>
+              </div>
+              <div class="form-group">
+                <div class="form-check">
+                  <input type="checkbox" class="form-check-input" id="crosslinks-enabled">
+                  <label for="crosslinks-enabled" class="form-check-label" title="Data are forwarded between the satellites of the design, to the one that can downlink them first">Crosslinks between satellites</label>
+                </div>
+              </div>
+              <div id="crosslinks-options" style="display:none">
+                <div class="form-group row">
+                  <label for="crosslinks-links" class="col-sm-5 col-form-label">Linked satellites</label>
+                  <div class="col-sm-7">
+                    <select class="form-control" id="crosslinks-links">
+                      <option value="all">All</option>
+                      <option value="intra-plane">In the same orbit plane</option>
+                      <option value="inter-plane">In different orbit planes</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="form-group row">
+                  <label for="crosslinks-altitude" class="col-sm-5 col-form-label" title="Lowest altitude of the line of sight between two satellites, such as to clear the atmosphere">Min. grazing altitude</label>
+                  <div class="input-group col-sm-7">
+                    <input type="number" min="0" step="any" class="form-control" id="crosslinks-altitude" value="100">
+                    <div class="input-group-append"><span class="input-group-text">km</span></div>
+                  </div>
+                </div>
+                <div class="form-group row">
+                  <label for="crosslinks-range" class="col-sm-5 col-form-label">Max. range</label>
+                  <div class="input-group col-sm-7">
+                    <input type="number" min="0" step="any" class="form-control" id="crosslinks-range" placeholder="no limit">
+                    <div class="input-group-append"><span class="input-group-text">km</span></div>
+                  </div>
+                </div>
+                <div class="form-group row">
+                  <label for="crosslinks-time" class="col-sm-5 col-form-label" title="Time to establish a crosslink and transfer data over it">Time of a crosslink</label>
+                  <div class="input-group col-sm-7">
+                    <input type="number" min="0" step="any" class="form-control" id="crosslinks-time" value="0">
+                    <div class="input-group-append"><span class="input-group-text">s</span></div>
+                  </div>
+                </div>
+                <div class="form-group row">
+                  <label for="crosslinks-buffer" class="col-sm-5 col-form-label" title="Time a satellite buffers data it receives before it can send them on">Time between crosslinks</label>
+                  <div class="input-group col-sm-7">
+                    <input type="number" min="0" step="any" class="form-control" id="crosslinks-buffer" value="0">
+                    <div class="input-group-append"><span class="input-group-text">s</span></div>
+                  </div>
+                </div>
+                <p class="small text-muted">Satellites link whenever they have a line of sight, with any number of others at once. The map shows the crosslinks of up to 300 pairs of satellites.</p>
               </div>
               <div class="form-group row">
                 <label for="latency-contact" class="col-sm-5 col-form-label" title="When an observation made during a contact is downlinked">Downlink during contact</label>
@@ -407,21 +643,113 @@
                   </select>
                 </div>
               </div>
+              <div class="form-group row">
+                <label for="latency-onboard" class="col-sm-5 col-form-label" title="Time from an observation until its data are ready to send">Onboard processing</label>
+                <div class="input-group col-sm-7">
+                  <input type="number" min="0" step="any" class="form-control" id="latency-onboard" value="0">
+                  <div class="input-group-append"><span class="input-group-text">min</span></div>
+                </div>
+              </div>
+              <div class="form-group row">
+                <label for="latency-processing" class="col-sm-5 col-form-label" title="Time from a downlink until the data are available, as part of the latency">Ground processing</label>
+                <div class="input-group col-sm-7">
+                  <input type="number" min="0" step="any" class="form-control" id="latency-processing" value="0">
+                  <div class="input-group-append"><span class="input-group-text">min</span></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Latency: data volumes -->
+            <div class="analysis-panel" data-analysis="latency">
+              <div class="form-group">
+                <div class="form-check">
+                  <input type="checkbox" class="form-check-input" id="data-flow-enabled">
+                  <label for="data-flow-enabled" class="form-check-label" title="Data are generated, stored, and sent at the rates of satellites, through a limited number of antennas">Data volumes and link rates</label>
+                </div>
+              </div>
+              <div id="data-flow-options" style="display:none">
+                <div class="form-group row">
+                  <label for="data-flow-step" class="col-sm-5 col-form-label" title="Step at which links are scheduled: the accuracy of times">Time step</label>
+                  <div class="input-group col-sm-7">
+                    <input type="number" min="1" step="any" class="form-control" id="data-flow-step" value="30">
+                    <div class="input-group-append"><span class="input-group-text">s</span></div>
+                  </div>
+                </div>
+                <p class="small text-muted">Each satellite needs a data rate and a downlink rate, set in the Data tab of its dialog (satellites of the catalog have theirs, if published). Satellites wait for a free antenna, and lose data while their storage is full. Cannot be combined with crosslinks between satellites.</p>
+              </div>
+            </div>
+
+            <!-- Design sweep: parameters and costs (sweep.js) -->
+            <div class="analysis-panel" data-analysis="sweep">
+              <div class="form-group">
+                <label class="mb-1">Parameters to vary</label>
+                <p class="small text-muted mb-2" id="sweep-parameters-help">Add up to four, and list the values to try of each: separated by commas (500, 600, 700), or as a range of start:end:step (500:700:100). Every combination of values is a design.</p>
+                <div id="sweep-parameters"></div>
+                <button type="button" class="btn btn-outline-secondary btn-sm" id="sweep-add"><i class="fas fa-plus"></i> Add parameter</button>
+                <span class="small text-muted ml-2" id="sweep-count" role="status"></span>
+              </div>
+              <div class="form-group">
+                <div class="form-check">
+                  <input type="checkbox" class="form-check-input" id="sweep-costs-enabled">
+                  <label for="sweep-costs-enabled" class="form-check-label" title="Cost of the satellites and constellations that vary, from costs you give">Cost</label>
+                </div>
+              </div>
+              <div id="sweep-costs-options" style="display:none">
+                <div id="sweep-costs"></div>
+                <p class="small text-muted">In any currency, such as millions of dollars. Counts only the satellites and constellations that vary. Costs by mass need the masses of Sizing (Design tab).</p>
+              </div>
+            </div>
+
+            <!-- Coverage, coincidence, soundings, latency, and sweep: event response -->
+            <div class="analysis-panel" data-analysis="coverage coincidence soundings latency sweep">
+              <div class="form-group">
+                <div class="form-check">
+                  <input type="checkbox" class="form-check-input" id="event-response-enabled">
+                  <label for="event-response-enabled" class="form-check-label" title="How long after an event begins at a point it is next observed (or, for data latency, the data of an observation are delivered)">Event response time</label>
+                </div>
+              </div>
+              <div id="event-response-options" style="display:none">
+                <div class="form-group row">
+                  <label for="event-response-deadline" class="col-sm-5 col-form-label" title="Required response time, to report the share of events answered within it">Deadline</label>
+                  <div class="input-group col-sm-7">
+                    <input type="number" min="0" step="any" class="form-control" id="event-response-deadline" placeholder="optional">
+                    <div class="input-group-append">
+                      <select class="custom-select" id="event-response-deadline-unit" aria-label="Deadline unit">
+                        <option value="60">min</option>
+                        <option value="3600" selected>h</option>
+                        <option value="86400">d</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+                <p class="small text-muted">Events are equally likely to begin at any time of the analysis period. Those after a point's last observation (or delivery) go unanswered, so use a period much longer than the time between observations.</p>
+              </div>
+            </div>
+
+            <!-- Coverage, coincidence, soundings, and latency: value of each member -->
+            <div class="analysis-panel" data-analysis="coverage coincidence soundings latency">
+              <div class="form-group">
+                <div class="form-check">
+                  <input type="checkbox" class="form-check-input" id="member-value-enabled">
+                  <label for="member-value-enabled" class="form-check-label" title="How the results change without each member of the design, one at a time">Value of each member</label>
+                </div>
+              </div>
+              <div id="member-value-options" style="display:none">
+                <div class="form-group row">
+                  <label for="member-value-satellites" class="col-sm-5 col-form-label">Leave out</label>
+                  <div class="col-sm-7">
+                    <select class="form-control" id="member-value-satellites">
+                      <option value="members">Each satellite</option>
+                      <option value="systems">Each satellite or constellation</option>
+                    </select>
+                  </div>
+                </div>
+                <p class="small text-muted">Leaves out each member in turn and measures what the rest achieve<span class="analysis-panel" data-analysis="latency">, including without each ground station and relay. With crosslinks among many satellites this takes much longer: leave out whole constellations instead</span>.</p>
+              </div>
             </div>
 
             <!-- Access -->
             <div class="analysis-panel" data-analysis="access">
-              <div class="form-group fill-list">
-                <label for="targets">Target Points</label>
-                <div class="input-group">
-                  <div class="list-group form-control p-0 overflow-auto" id="targets"></div>
-                  <div class="input-group-append btn-group-vertical" role="group">
-                    <button type="button" class="btn btn-secondary btn-sm" id="target-pick" title="Add points by clicking the map"><i class="fas fa-map-marker-alt"></i></button>
-                    <button type="button" class="btn btn-secondary btn-sm" id="target-add" title="Add by coordinates"><i class="fas fa-plus"></i></button>
-                    <button type="button" class="btn btn-secondary btn-sm" id="target-delete" title="Delete" disabled><i class="fas fa-minus"></i></button>
-                  </div>
-                </div>
-              </div>
               <div class="form-group">
                 <div class="form-check">
                   <input type="checkbox" class="form-check-input" id="access-solar">
@@ -430,6 +758,7 @@
               </div>
             </div>
 
+            <div class="small text-muted mb-2" id="analysis-skipped" role="status" style="display:none"></div>
             <div class="row">
               <div class="col-sm-6">
                 <button type="button" class="btn btn-primary btn-block" id="analysis-run">
@@ -510,14 +839,29 @@
           <div class="small" id="layer-filter-list"></div>
         </div>
 
-        <!-- Analysis results (coverage, coincidence, and latency, analysis.js) -->
+        <!-- Requests of tasking results (colors of the server's tasking/router.py) -->
+        <div class="display-section small" id="tasking-legend" style="display:none">
+          <div class="display-section-title mb-1">Requests for Images</div>
+          <div><span class="tasking-key" style="background:#ffd166"></span>Waiting for its image</div>
+          <div><span class="tasking-key" style="background:#3a9bdc"></span>Imaged</div>
+          <div><span class="tasking-key" style="background:#d1495b"></span>Never imaged</div>
+          <div id="tasking-legend-stations"><span class="tasking-key" style="background:#c9b8ff"></span>Ground station</div>
+        </div>
+
+        <!-- Analysis results (coverage, coincidence, soundings, latency, and matchups, analysis.js) -->
         <div class="display-section" id="legend-section" style="display:none">
           <div class="display-section-title mb-1">Analysis Results</div>
           <select class="form-control form-control-sm legend-mode" id="coverage-mode" aria-label="Coverage results shown"></select>
           <select class="form-control form-control-sm legend-mode" id="coincidence-mode" aria-label="Coincidence results shown"></select>
+          <select class="form-control form-control-sm legend-mode" id="soundings-mode" aria-label="Sounding results shown"></select>
           <select class="form-control form-control-sm legend-mode" id="latency-mode" aria-label="Latency results shown"></select>
+          <select class="form-control form-control-sm legend-mode" id="matchups-mode" aria-label="Matchups shown"></select>
           <div class="colorbar mt-2" id="legend-colorbar"></div>
           <div class="colorbar-labels"><span id="legend-min"></span><span id="legend-max"></span></div>
+          <div class="form-check small mt-1" id="legend-soundings-control">
+            <input type="checkbox" class="form-check-input" id="legend-soundings" checked>
+            <label for="legend-soundings" class="form-check-label" title="A dot at each sounding, in the color of its instrument">Soundings so far</label>
+          </div>
           <div class="form-check small mt-1">
             <input type="checkbox" class="form-check-input" id="colorbar-custom">
             <label for="colorbar-custom" class="form-check-label">Custom range</label>
@@ -559,6 +903,33 @@
   </div>
 
   <!-- Satellite / constellation editor -->
+  <!-- (before the satellite dialog, which opens over it) -->
+  <div class="modal fade" id="sizing-dialog" tabindex="-1" role="dialog" aria-labelledby="sizing-title">
+    <div class="modal-dialog modal-xl" role="document">
+      <div class="modal-content dark-panel">
+        <div class="modal-header">
+          <h5 class="modal-title" id="sizing-title">Spacecraft Sizing</h5>
+          <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+            <span aria-hidden="true">&times;</span>
+          </button>
+        </div>
+        <div class="modal-body">
+          <p class="small text-muted">A first check that the design's spacecraft are feasible: the propellant to hold and leave their orbits, their mass and power, and how long their orbits last. Estimates for early studies, no better than their assumptions.</p>
+          <h6>Assumptions</h6>
+          <div id="sizing-fields"></div>
+          <h6 class="mt-2">For satellites without their own</h6>
+          <div id="sizing-default-fields"></div>
+          <div class="small text-danger" id="sizing-error" role="alert" style="display:none; white-space:pre-line"></div>
+          <div id="sizing-results"></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" id="sizing-csv" disabled><i class="fas fa-download"></i> CSV</button>
+          <button type="button" class="btn btn-primary" data-dismiss="modal">Close</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div class="modal fade" id="satellite-dialog" role="dialog" aria-labelledby="satellite-dialog-title" data-backdrop="static">
     <div class="modal-dialog modal-lg" role="document">
       <div class="modal-content dark-panel">
@@ -573,6 +944,9 @@
             <li class="nav-item"><a class="nav-link active" id="satellite-general-tab" data-toggle="tab" href="#satellite-general" role="tab">General</a></li>
             <li class="nav-item"><a class="nav-link" id="satellite-orbit-tab" data-toggle="tab" href="#satellite-orbit" role="tab">Orbit</a></li>
             <li class="nav-item"><a class="nav-link" id="satellite-instruments-tab" data-toggle="tab" href="#satellite-instruments" role="tab">Instruments</a></li>
+            <li class="nav-item"><a class="nav-link" id="satellite-attitude-tab" data-toggle="tab" href="#satellite-attitude" role="tab">Attitude</a></li>
+            <li class="nav-item"><a class="nav-link" id="satellite-data-tab" data-toggle="tab" href="#satellite-data" role="tab">Data</a></li>
+            <li class="nav-item"><a class="nav-link" id="satellite-spacecraft-tab" data-toggle="tab" href="#satellite-spacecraft" role="tab">Spacecraft</a></li>
             <li class="nav-item ml-auto"><a class="nav-link" id="satellite-json-tab" data-toggle="tab" href="#satellite-json" role="tab">JSON</a></li>
           </ul>
           <div class="tab-content">
@@ -638,8 +1012,32 @@
               </div>
               <div id="instrument-fields"></div>
             </div>
+            <div class="tab-pane fade" id="satellite-attitude" role="tabpanel">
+              <div class="form-group row">
+                <label for="attitude-type" class="col-sm-2 col-form-label">Type</label>
+                <div class="col-sm-10">
+                  <select class="form-control" id="attitude-type">
+                    <option value="">None (body aligned with nadir)</option>
+                  </select>
+                </div>
+              </div>
+              <p class="small text-muted">Rotates the views of pointed and conical instruments. Simple instruments are not affected, as their field of regard is measured from nadir. Satellites of a constellation share the attitude.</p>
+              <div id="attitude-fields"></div>
+              <div class="mb-2" id="attitude-targets">
+                <button type="button" class="btn btn-secondary btn-sm" id="attitude-design-targets" title="Replace the targets with the target points of Point Access analyses">Use the design's target points</button>
+              </div>
+              <p class="small text-muted mb-0" id="attitude-extra"></p>
+            </div>
+            <div class="tab-pane fade" id="satellite-data" role="tabpanel">
+              <p class="small text-muted">The data each satellite generates, stores, and sends to the ground, for latency analyses with data volumes. A constellation's satellites each have these.</p>
+              <div id="data-fields"></div>
+            </div>
+            <div class="tab-pane fade" id="satellite-spacecraft" role="tabpanel">
+              <p class="small text-muted">What is known of the spacecraft, for the design's Sizing. A constellation's satellites each have these. The assumptions of Sizing can stand in for blank values.</p>
+              <div id="spacecraft-fields"></div>
+            </div>
             <div class="tab-pane fade" id="satellite-json" role="tabpanel">
-              <p class="small text-muted">The satellite or constellation in the schema of the TAT-C library (SI units). Use this editor for settings without a form, such as attitudes, general perturbations (GP) orbit options, and angle profiles.</p>
+              <p class="small text-muted">The satellite or constellation in the schema of the TAT-C library (SI units). Use this editor for settings without a form, such as schedules of attitudes, general perturbations (GP) orbit options, and angle profiles.</p>
               <textarea class="form-control mono" rows="18" id="satellite-json-text" spellcheck="false"></textarea>
               <button type="button" class="btn btn-secondary btn-sm mt-1" id="satellite-json-apply">Apply JSON</button>
             </div>
@@ -810,7 +1208,7 @@
             </div>
           </div>
           <div class="form-group row" id="region-longitude-group">
-            <span class="col-sm-3 col-form-label">Longitude</span>
+            <span class="col-sm-3 col-form-label" title="A minimum greater than the maximum gives a region across the antimeridian (such as 170 to -170)">Longitude</span>
             <div class="input-group col-sm-4">
               <input type="number" min="-180" max="180" value="-180" step="any" class="form-control" id="region-longitude-min" aria-label="Minimum longitude">
               <div class="input-group-append"><span class="input-group-text">&deg; min</span></div>
@@ -834,7 +1232,7 @@
             <div class="form-group row">
               <label for="point-distance" class="col-sm-3 col-form-label">Distance</label>
               <div class="input-group col-sm-9">
-                <input type="number" min="100" value="1000" step="any" class="form-control" id="point-distance">
+                <input type="number" min="1" value="1000" step="any" class="form-control" id="point-distance">
                 <div class="input-group-append"><span class="input-group-text">km</span></div>
               </div>
             </div>
@@ -842,7 +1240,7 @@
             <div class="form-group row">
               <label for="cell-distance" class="col-sm-3 col-form-label">Distance</label>
               <div class="input-group col-sm-5">
-                <input type="number" min="100" value="2500" step="any" class="form-control" id="cell-distance">
+                <input type="number" min="1" value="2500" step="any" class="form-control" id="cell-distance">
                 <div class="input-group-append"><span class="input-group-text">km</span></div>
               </div>
               <label for="cell-strips" class="col-sm-2 col-form-label">Strips</label>
@@ -881,6 +1279,100 @@
     </div>
   </div>
 
+  <!-- Relay -->
+  <div class="modal fade" id="relay-dialog" tabindex="-1" role="dialog" aria-labelledby="relay-dialog-title">
+    <div class="modal-dialog" role="document">
+      <div class="modal-content dark-panel">
+        <div class="modal-header">
+          <h5 class="modal-title" id="relay-dialog-title">Edit Relay</h5>
+          <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+            <span aria-hidden="true">&times;</span>
+          </button>
+        </div>
+        <div class="modal-body" id="relay-fields"></div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-primary" data-dismiss="modal">OK</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Ground station catalog -->
+  <div class="modal fade" id="station-catalog-dialog" tabindex="-1" role="dialog" aria-labelledby="station-catalog-dialog-title">
+    <div class="modal-dialog modal-lg" role="document">
+      <div class="modal-content dark-panel">
+        <div class="modal-header">
+          <h5 class="modal-title" id="station-catalog-dialog-title">Add Ground Stations from Catalog</h5>
+          <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+            <span aria-hidden="true">&times;</span>
+          </button>
+        </div>
+        <div class="modal-body">
+          <p class="small text-muted">Ground stations of NASA, NOAA, and commercial networks from the TAT-C system catalog, at the positions their operators publish.</p>
+          <div class="form-group row">
+            <label for="station-catalog-networks" class="col-sm-2 col-form-label">Network</label>
+            <div class="col-sm-10">
+              <select class="form-control" id="station-catalog-networks"></select>
+              <div class="small text-muted mt-1" id="station-catalog-details"></div>
+            </div>
+          </div>
+          <div class="form-group row">
+            <label for="station-catalog-groups" class="col-sm-2 col-form-label">Group</label>
+            <div class="col-sm-10">
+              <select class="form-control" id="station-catalog-groups"></select>
+              <div class="small text-muted mt-1" id="station-catalog-group"></div>
+            </div>
+          </div>
+          <div class="form-group row">
+            <div class="col-sm-2 col-form-label">
+              Stations
+              <button type="button" class="btn btn-link btn-sm p-0 d-block" id="station-catalog-all">Uncheck all</button>
+            </div>
+            <div class="col-sm-10">
+              <div class="form-control overflow-auto small h-auto" id="station-catalog-stations"></div>
+              <small class="form-text text-muted">Antennas at one site are listed separately in some networks: each contacts satellites on its own.</small>
+            </div>
+          </div>
+          <div class="form-group row">
+            <label for="station-catalog-elevation" class="col-sm-2 col-form-label">Min. elevation</label>
+            <div class="input-group col-sm-4">
+              <input type="number" min="0" max="90" step="any" class="form-control" id="station-catalog-elevation">
+              <div class="input-group-append"><span class="input-group-text">deg</span></div>
+            </div>
+            <small class="col-sm-6 form-text text-muted">Elevation above which stations contact a satellite: the catalog's value is an assumption, not a published mask.</small>
+          </div>
+          <div class="form-check mb-2">
+            <input type="checkbox" class="form-check-input" id="station-catalog-replace">
+            <label for="station-catalog-replace" class="form-check-label">Replace the design's stations</label>
+          </div>
+          <div class="small" id="station-catalog-status"></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-dismiss="modal">Close</button>
+          <button type="button" class="btn btn-primary" id="station-catalog-add" disabled>Add</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Aircraft or radar -->
+  <div class="modal fade" id="platform-dialog" tabindex="-1" role="dialog" aria-labelledby="platform-dialog-title">
+    <div class="modal-dialog" role="document">
+      <div class="modal-content dark-panel">
+        <div class="modal-header">
+          <h5 class="modal-title" id="platform-dialog-title">Edit Aircraft</h5>
+          <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+            <span aria-hidden="true">&times;</span>
+          </button>
+        </div>
+        <div class="modal-body" id="platform-dialog-fields"></div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-primary" data-dismiss="modal">OK</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Target point -->
   <div class="modal fade" id="target-dialog" tabindex="-1" role="dialog" aria-labelledby="target-dialog-title">
     <div class="modal-dialog" role="document">
@@ -906,10 +1398,65 @@
               <div class="input-group-append"><span class="input-group-text">&deg;</span></div>
             </div>
           </div>
+          <div class="form-group row target-named">
+            <label for="target-name" class="col-sm-3 col-form-label">Name</label>
+            <div class="input-group col-sm-9">
+              <input type="text" placeholder="numbered" class="form-control" id="target-name">
+            </div>
+          </div>
+          <div class="form-group row target-request">
+            <label for="target-priority" class="col-sm-3 col-form-label">Priority</label>
+            <div class="input-group col-sm-9">
+              <input type="number" min="0" step="any" placeholder="1 (higher is first)" class="form-control" id="target-priority">
+            </div>
+          </div>
+          <div class="form-group row target-request">
+            <label for="target-onset" class="col-sm-3 col-form-label">From</label>
+            <div class="input-group col-sm-9">
+              <input type="number" min="0" step="any" placeholder="the start of the analysis" class="form-control" id="target-onset">
+              <div class="input-group-append"><span class="input-group-text">h after start</span></div>
+            </div>
+          </div>
+          <div class="form-group row target-request">
+            <label for="target-expires" class="col-sm-3 col-form-label">Until</label>
+            <div class="input-group col-sm-9">
+              <input type="number" min="0" step="any" placeholder="the end of the analysis" class="form-control" id="target-expires">
+              <div class="input-group-append"><span class="input-group-text">h after start</span></div>
+            </div>
+          </div>
+          <div class="alert alert-danger small mb-0" id="target-error" role="alert" style="display:none"></div>
         </div>
         <div class="modal-footer">
           <button type="button" class="btn btn-secondary" data-dismiss="modal">Cancel</button>
-          <button type="button" class="btn btn-primary" id="target-ok" data-dismiss="modal">Add</button>
+          <button type="button" class="btn btn-primary" id="target-ok">Add</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal fade" id="target-list-dialog" tabindex="-1" role="dialog" aria-labelledby="target-list-title">
+    <div class="modal-dialog" role="document">
+      <div class="modal-content dark-panel">
+        <div class="modal-header">
+          <h5 class="modal-title" id="target-list-title">Add a List of Points</h5>
+          <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+            <span aria-hidden="true">&times;</span>
+          </button>
+        </div>
+        <div class="modal-body">
+          <div class="form-group">
+            <label for="target-list-text">Points, one a line: latitude, longitude and, for tasking, priority and name</label>
+            <textarea class="form-control mono" id="target-list-text" rows="8" placeholder="33.42, -111.93, 2, Tempe&#10;-3.1, -60.0"></textarea>
+          </div>
+          <div class="form-check">
+            <input type="checkbox" class="form-check-input" id="target-list-replace">
+            <label for="target-list-replace" class="form-check-label">Replace the current points</label>
+          </div>
+          <div class="alert alert-danger small mt-2 mb-0" id="target-list-error" role="alert" style="display:none"></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-dismiss="modal">Cancel</button>
+          <button type="button" class="btn btn-primary" id="target-list-ok">Add</button>
         </div>
       </div>
     </div>
@@ -965,7 +1512,7 @@
           <div class="alert alert-danger small" id="runs-error" style="display:none"></div>
           <div id="runs-compare"></div>
           <table class="table table-sm small mb-0">
-            <thead><tr><th>Compare</th><th>Name</th><th>Saved</th><th id="runs-metric"></th><th class="text-right">Actions</th></tr></thead>
+            <thead><tr><th>Compare</th><th>Name</th><th>Saved</th><th>TAT-C</th><th id="runs-metric"></th><th class="text-right">Actions</th></tr></thead>
             <tbody id="runs-list"></tbody>
           </table>
           <p class="small text-muted mt-2 mb-0" id="runs-empty" style="display:none">No results of this analysis yet: run it to compare its results, or choose Save run to compare them later.</p>

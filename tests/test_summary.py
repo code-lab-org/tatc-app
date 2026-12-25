@@ -20,6 +20,7 @@ from tatc_app.analysis.summary import (
     point_weights,
     summarize_coverage,
     summarize_latency,
+    summarize_stations,
     summarize_values,
     weighted_quantile,
 )
@@ -169,6 +170,32 @@ class SummaryFunctionsTestCase(TatcTestCase):
         self.assertIsNone(empty.contact_duration)
         self.assertIsNone(empty.latency)
 
+    def test_summarize_stations(self):
+        # A at 0-1 h and (overlapping) 0.5-2 h, and 5-6 h, and B past the end
+        hours = [("A", 0, 1), ("A", 0.5, 2), ("A", 5, 6), ("B", 23, 25)]
+        contacts = pd.DataFrame(
+            {
+                "ground_station": [name for name, _, _ in hours],
+                "start": [START + timedelta(hours=s) for _, s, _ in hours],
+                "end": [START + timedelta(hours=e) for _, _, e in hours],
+            }
+        )
+        end = START + timedelta(hours=24)
+        b, a, c = summarize_stations(contacts, ["B", "A", "C"], START, end)
+        self.assertEqual((a.name, a.contacts), ("A", 3))
+        self.assertAlmostEqual(a.duration, 3.5 * 3600)
+        self.assertAlmostEqual(a.mean_duration, 3.5 * 3600 / 3)
+        self.assertAlmostEqual(a.longest_gap, 18 * 3600)
+        self.assertAlmostEqual(a.mean_gap, 3 * 3600)
+        self.assertEqual((b.name, b.contacts), ("B", 1))
+        self.assertAlmostEqual(b.duration, 3600)
+        self.assertIsNone(b.mean_gap)
+        # without contacts, the period is a gap
+        self.assertEqual((c.name, c.contacts, c.duration), ("C", 0, 0))
+        self.assertAlmostEqual(c.longest_gap, 24 * 3600)
+        self.assertIsNone(c.mean_duration)
+        self.assertEqual(summarize_stations(pd.DataFrame(), ["C"], START, end), [c])
+
 
 class SummaryEndpointsTestCase(TatcTestCase):
     def setUp(self):
@@ -224,6 +251,8 @@ class SummaryEndpointsTestCase(TatcTestCase):
         summary = result.summary
         self.assertEqual(summary.weighting, Weighting.uniform)
         self.assertEqual(summary.contacts, len(result.contacts.start))
+        self.assertEqual([s.name for s in summary.stations], ["Wallops"])
+        self.assertEqual(summary.stations[0].contacts, summary.contacts)
         self.assertGreater(summary.downlinked, 0)
         self.assertIsNotNone(summary.latency)
         self.assertGreater(summary.latency.p90, summary.latency.median)

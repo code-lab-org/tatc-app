@@ -19,6 +19,7 @@ from typing import List, Optional, Union
 import numpy as np
 import pandas as pd
 from pydantic import BaseModel, Field
+from tatc.analysis import summarize_contacts
 
 from ..generation.schemas import PointGenerator, PointGeneratorMethod
 
@@ -199,6 +200,119 @@ class SampleSizeSummary(BaseModel):
     )
 
 
+class EventResponseSummary(BaseModel):
+    """
+    Summary of the response to events that begin at any point of a region and
+    any time of the analysis period, with equal chance.
+    """
+
+    deadline: Optional[float] = Field(
+        None, description="Deadline of a response (seconds), if given."
+    )
+    within_deadline: Optional[float] = Field(
+        None,
+        description="Share of events answered within the deadline, if given "
+        "(those not answered in the period fall short).",
+    )
+    responded: float = Field(
+        ...,
+        description="Share of events answered in the period (those after the "
+        "last observation, or delivery, of a point are not).",
+    )
+    response: Optional[Distribution] = Field(
+        None,
+        description="Distribution of the mean response time (seconds) of "
+        "points, to events that are answered.",
+    )
+    response_histogram: Optional[Histogram] = Field(
+        None, description="Histogram of the mean response time."
+    )
+    response_p90: Optional[Distribution] = Field(
+        None,
+        description="Distribution of the 90th percentile response time "
+        "(seconds) of points.",
+    )
+    max_response: Optional[Distribution] = Field(
+        None,
+        description="Distribution of the longest response time (seconds) of " "points.",
+    )
+
+
+class MemberKind(str, Enum):
+    """
+    What a member of a design is.
+    """
+
+    satellite = "satellite"
+    constellation = "constellation"
+    ground_station = "ground_station"
+    relay = "relay"
+
+
+class ValueMetrics(BaseModel):
+    """
+    Metrics of a region, by which to measure the value of members: those of its
+    summary that the analysis gives (weighted over points alike), or `null`
+    if no point has a value.
+    """
+
+    observed: Optional[float] = Field(
+        None, description="Share of points observed (or with a coincidence)."
+    )
+    revisited: Optional[float] = Field(
+        None, description="Share of points observed at least twice."
+    )
+    revisit: Optional[float] = Field(
+        None, description="Mean revisit time (seconds) of those points."
+    )
+    downlinked: Optional[float] = Field(
+        None, description="Share of points with an observation downlinked."
+    )
+    latency: Optional[float] = Field(
+        None, description="Mean latency (seconds) of those points."
+    )
+    volume: Optional[float] = Field(
+        None, description="Data (bits) delivered to the ground, with a data flow."
+    )
+    responded: Optional[float] = Field(
+        None, description="Share of events answered, if assessed."
+    )
+    response: Optional[float] = Field(
+        None, description="Mean response time (seconds) of points, if assessed."
+    )
+    within_deadline: Optional[float] = Field(
+        None, description="Share of events answered within the deadline, if any."
+    )
+
+
+class MemberValue(BaseModel):
+    """
+    The value of a member of a design: what the metrics are without it.
+    """
+
+    name: str = Field(..., description="Name of the member.")
+    kind: MemberKind = Field(..., description="What the member is.")
+    satellites: Optional[int] = Field(
+        None, description="Number of satellites, of a satellite or constellation."
+    )
+    without: ValueMetrics = Field(
+        ..., description="Metrics of the design without the member."
+    )
+
+
+class MemberValueSummary(BaseModel):
+    """
+    The value of each member of a design. Mean times are over the points that
+    have a value, which are fewer without some members, so compare them
+    together with the shares of points.
+    """
+
+    design: ValueMetrics = Field(..., description="Metrics with every member.")
+    members: List[MemberValue] = Field(
+        ..., description="Value of each member, in the order of the design."
+    )
+
+
 class CoverageSummary(BaseModel):
     """
     Summary of coverage over the points of a region.
@@ -234,6 +348,148 @@ class CoverageSummary(BaseModel):
     sample_size: Optional[SampleSizeSummary] = Field(
         None, description="Summary of ground sample sizes, if sized."
     )
+    event_response: Optional[EventResponseSummary] = Field(
+        None,
+        description="Summary of the response to events, from their onset to "
+        "the next observation, if assessed.",
+    )
+    member_value: Optional[MemberValueSummary] = Field(
+        None, description="Value of each member of the design, if measured."
+    )
+
+
+class StationContacts(BaseModel):
+    """
+    Contacts of satellites with a ground station (or relay) within the
+    analysis period.
+    """
+
+    name: str = Field(..., description="Ground station (or relay) name.")
+    contacts: int = Field(..., description="Number of contacts.")
+    duration: float = Field(
+        ...,
+        description="Total duration (seconds) of contacts, each counted in "
+        "full where those of several satellites overlap.",
+    )
+    mean_duration: Optional[float] = Field(
+        None, description="Mean duration (seconds) of contacts, if any."
+    )
+    longest_gap: float = Field(
+        ...,
+        description="Longest time (seconds) without a contact, including from "
+        "the start and to the end of the period.",
+    )
+    mean_gap: Optional[float] = Field(
+        None,
+        description="Mean time (seconds) without a contact between contacts, "
+        "if there are any such times.",
+    )
+
+
+class DeliveryRoutes(BaseModel):
+    """
+    How the data of observations reach the ground, of a latency analysis with
+    relays or crosslinks. Data can both cross satellites and be relayed.
+    """
+
+    observations: int = Field(..., description="Number of observations.")
+    downlinked: int = Field(
+        ..., description="Number downlinked within the analysis period."
+    )
+    relayed: Optional[float] = Field(
+        None,
+        description="Share of those downlinked through a relay, if there are any "
+        "relays.",
+    )
+    crosslinked: Optional[float] = Field(
+        None,
+        description="Share of those downlinked by another satellite, with crosslinks.",
+    )
+    mean_hops: Optional[float] = Field(
+        None,
+        description="Mean number of crosslinks that carry the data of an "
+        "observation downlinked by another satellite, if any.",
+    )
+    max_hops: Optional[int] = Field(
+        None, description="Largest number of crosslinks that carry its data."
+    )
+    linked_pairs: Optional[int] = Field(
+        None,
+        description="Number of pairs of satellites with any crosslink, with "
+        "crosslinks.",
+    )
+
+
+class VolumeCurve(BaseModel):
+    """
+    Volume of data over time.
+    """
+
+    times: List[float] = Field(
+        ..., description="Times (seconds since the start of the analysis)."
+    )
+    volumes: List[float] = Field(..., description="Volume (bits) at each time.")
+
+
+class SatelliteDataFlow(BaseModel):
+    """
+    The data of a satellite over the analysis period, in bits.
+    """
+
+    name: str = Field(..., description="Name of the satellite.")
+    generated: float = Field(..., description="Data generated.")
+    delivered: float = Field(..., description="Data delivered to the ground.")
+    lost: float = Field(
+        ..., description="Data lost, as generated while the storage was full."
+    )
+    stored: float = Field(..., description="Data stored at the end.")
+    peak_stored: float = Field(..., description="Most data stored at once.")
+    storage: Optional[float] = Field(
+        None, description="Capacity of the storage, or `null` without a limit."
+    )
+
+
+class ReceiverDataFlow(BaseModel):
+    """
+    The data that a ground station or relay satellite receives.
+    """
+
+    name: str = Field(..., description="Name of the ground station or satellite.")
+    relay: Optional[str] = Field(
+        None, description="Name of the relay, of a relay satellite."
+    )
+    antennas: Optional[int] = Field(
+        None, description="Number of antennas, or `null` without a limit."
+    )
+    busy: Optional[float] = Field(
+        None,
+        description="Share of the antennas' time taken by links, or `null` without "
+        "a limit of antennas.",
+    )
+    volume: float = Field(..., description="Data (bits) received.")
+
+
+class DataFlowSummary(BaseModel):
+    """
+    Summary of the flow of data from satellites to the ground, in bits. The data
+    generated are those ready to send by the end of the analysis period.
+    """
+
+    generated: float = Field(..., description="Data generated.")
+    delivered: float = Field(..., description="Data delivered to the ground.")
+    lost: float = Field(
+        ..., description="Data lost, as generated while a storage was full."
+    )
+    stored: float = Field(..., description="Data stored onboard at the end.")
+    curve: VolumeCurve = Field(
+        ..., description="Data stored onboard all satellites over time."
+    )
+    satellites: List[SatelliteDataFlow] = Field(
+        ..., description="Data of each satellite."
+    )
+    receivers: List[ReceiverDataFlow] = Field(
+        ..., description="Data through each ground station and relay satellite."
+    )
 
 
 class LatencySummary(BaseModel):
@@ -262,6 +518,29 @@ class LatencySummary(BaseModel):
         description="Mean duration (seconds) of contacts that end within the "
         "analysis period.",
     )
+    stations: Optional[List[StationContacts]] = Field(
+        None, description="Contacts with each ground station, in order."
+    )
+    relays: Optional[List[StationContacts]] = Field(
+        None, description="Contacts with each relay, in order, if any."
+    )
+    routes: Optional[DeliveryRoutes] = Field(
+        None,
+        description="How data reach the ground, with relays or crosslinks.",
+    )
+    event_response: Optional[EventResponseSummary] = Field(
+        None,
+        description="Summary of the response to events, from their onset to "
+        "the delivery of an observation, if assessed.",
+    )
+    data_flow: Optional[DataFlowSummary] = Field(
+        None,
+        description="Volumes of data generated, delivered, lost, and stored, if "
+        "requested.",
+    )
+    member_value: Optional[MemberValueSummary] = Field(
+        None, description="Value of each member of the design, if measured."
+    )
 
 
 def point_weights(points: pd.DataFrame, weighting: Weighting) -> np.ndarray:
@@ -288,6 +567,13 @@ def weighted_share(mask: np.ndarray, weights: np.ndarray) -> float:
     """
     total = weights.sum()
     return float(weights[mask].sum() / total) if total > 0 else 0.0
+
+
+def weighted_mean(values: np.ndarray, weights: np.ndarray) -> float:
+    """
+    Gets the weighted mean of the values of points (zero without points).
+    """
+    return float(np.average(values, weights=weights)) if weights.sum() > 0 else 0.0
 
 
 def weighted_quantile(values: np.ndarray, weights: np.ndarray, q: float) -> float:
@@ -543,11 +829,7 @@ def summarize_sufficiency(  # pylint: disable=too-many-arguments,too-many-locals
         revisit_p90=revisit_p90,
         max_gap=max_gap,
         max_gap_histogram=max_gap_histogram,
-        local_time_coverage=(
-            float(np.average(local_coverage, weights=weights))
-            if weights.sum() > 0
-            else 0.0
-        ),
+        local_time_coverage=weighted_mean(local_coverage, weights),
         local_time_shares=[
             float(s) for s in (totals / totals.sum() if totals.sum() > 0 else totals)
         ],
@@ -592,6 +874,44 @@ def summarize_sample_sizes(
     )
 
 
+def summarize_response(
+    points: pd.DataFrame,
+    weighting: Weighting,
+    deadline: Optional[timedelta] = None,
+) -> EventResponseSummary:
+    """
+    Summarizes the event response of points.
+
+    Args:
+        points (pandas.DataFrame): The points, with their event response (see
+            `response.compute_observation_response`) and point `geometry`.
+        weighting (Weighting): The weighting of points.
+        deadline (Optional[datetime.timedelta]): The deadline, if any.
+
+    Returns:
+        EventResponseSummary: The summary.
+    """
+    weights = point_weights(points, weighting)
+    response, response_histogram = summarize_values(
+        seconds(points["response"]), weights
+    )
+    response_p90, _ = summarize_values(seconds(points["response_p90"]), weights)
+    max_response, _ = summarize_values(seconds(points["max_response"]), weights)
+    return EventResponseSummary(
+        deadline=None if deadline is None else deadline.total_seconds(),
+        within_deadline=(
+            None
+            if deadline is None
+            else weighted_mean(points["within_deadline"].to_numpy(float), weights)
+        ),
+        responded=weighted_mean(points["responded"].to_numpy(float), weights),
+        response=response,
+        response_histogram=response_histogram,
+        response_p90=response_p90,
+        max_response=max_response,
+    )
+
+
 def summarize_latency(
     points: pd.DataFrame,
     contacts: pd.DataFrame,
@@ -631,3 +951,58 @@ def summarize_latency(
         contacts=count,
         contact_duration=contact_duration,
     )
+
+
+def summarize_stations(
+    contacts: pd.DataFrame,
+    stations: List[str],
+    start: datetime,
+    end: datetime,
+    by: str = "ground_station",
+) -> List[StationContacts]:
+    """
+    Summarizes the contacts of satellites with each ground station (or relay).
+
+    Args:
+        contacts (pandas.DataFrame): The contacts (`ground_station`, `start`,
+            and `end`).
+        stations (List[str]): The names of the ground stations.
+        start (datetime.datetime): The start of the analysis period.
+        end (datetime.datetime): The end of the analysis period.
+        by (str): The column of the names (`relay` for relays).
+
+    Returns:
+        List[StationContacts]: The contacts of each station (in order),
+            including those without any.
+    """
+    rows = {}
+    if contacts is not None and not contacts.empty:
+        rows = summarize_contacts(contacts, start, end, by).to_dict(orient="index")
+    result = []
+    for name in stations:
+        row = rows.get(name)
+        if row is None:
+            result.append(
+                StationContacts(
+                    name=name,
+                    contacts=0,
+                    duration=0,
+                    longest_gap=(end - start).total_seconds(),
+                )
+            )
+            continue
+        result.append(
+            StationContacts(
+                name=name,
+                contacts=row["contacts"],
+                duration=60 * row["minutes"],
+                mean_duration=60 * row["mean_minutes"],
+                longest_gap=row["longest_gap"].total_seconds(),
+                mean_gap=(
+                    None
+                    if pd.isna(row["mean_gap"])
+                    else row["mean_gap"].total_seconds()
+                ),
+            )
+        )
+    return result

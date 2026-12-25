@@ -9,9 +9,9 @@ carries them, as most tailor their along-track fields of view to the orbit and
 the analysis time step, and some schedule their tilt by day over the analysis
 period. A satellite has one attitude, shared by its instruments, so adding a
 configuration sets the satellite's attitude to the validated one, which also
-orients any instruments it already carries. Limb sounders and radio occultation
-receivers, whose soundings TAT-C analyzes with their own methods (not views of
-instruments), are not listed.
+orients any instruments it already carries. Sounders (limb sounders, and radio
+occultation and GNSS reflectometry receivers) without a validated attitude keep
+the satellite's.
 
 @author: Paul T. Grogan <paul.grogan@asu.edu>
 """
@@ -24,15 +24,12 @@ import re
 from typing import Any
 
 from pydantic import BaseModel, Field, TypeAdapter
-from tatc.catalog import InstrumentClass, InstrumentEntry, get_entry, list_entries
+from tatc.catalog import InstrumentEntry, get_entry, list_entries
 from tatc.schemas import Satellite
 
-from ..satellites import SpaceSystemInput
+from ..satellites import SpaceSystemInput, is_sounder
 from .capture import capture_catalog_warnings
 from .systems import CatalogPeriod
-
-SOUNDERS = (InstrumentClass.LIMB, InstrumentClass.OCCULTATION)
-"""Classes of instruments whose soundings TAT-C analyzes with other methods."""
 
 _SPACE_SYSTEM = TypeAdapter(SpaceSystemInput)
 
@@ -109,20 +106,10 @@ class CatalogInstrumentResult(BaseModel):
     notes: list[str] = Field([], description="What the instrument does not model.")
 
 
-def is_analyzable(entry: InstrumentEntry) -> bool:
-    """
-    Checks whether an entry has views of instruments to analyze (not
-    soundings).
-    """
-    return entry.instrument_class not in SOUNDERS
-
-
 @functools.cache
 def _list_instrument_entries() -> tuple[CatalogInstrumentEntry, ...]:
     entries = []
     for entry in list_entries():
-        if not is_analyzable(entry):
-            continue
         validation = entry.validation
         entries.append(
             CatalogInstrumentEntry(
@@ -141,7 +128,8 @@ def _list_instrument_entries() -> tuple[CatalogInstrumentEntry, ...]:
                         grade=configuration.grade.value,
                         tier=validation.configurations[key].tier.value,
                         description=configuration.description,
-                        instruments=len(configuration.instruments),
+                        # (a sounding is of one instrument)
+                        instruments=len(configuration.instruments) or 1,
                         grouping=configuration.grouping,
                         tilt_schedule=configuration.tilt_schedule is not None,
                     )
@@ -154,8 +142,8 @@ def _list_instrument_entries() -> tuple[CatalogInstrumentEntry, ...]:
 
 def list_instrument_entries() -> list[CatalogInstrumentEntry]:
     """
-    Lists the instruments of the catalog whose views TAT-C analyzes (loaded
-    once, as loading the catalog takes a few seconds).
+    Lists the instruments of the catalog (loaded once, as loading the catalog
+    takes a few seconds).
 
     Returns:
         list[CatalogInstrumentEntry]: The instruments, sorted by identifier.
@@ -165,7 +153,7 @@ def list_instrument_entries() -> list[CatalogInstrumentEntry]:
 
 def get_instrument_entry(entry_id: str) -> InstrumentEntry:
     """
-    Gets an instrument of the catalog whose views TAT-C analyzes.
+    Gets an instrument of the catalog.
 
     Args:
         entry_id (str): The identifier (or name or alias) of the entry.
@@ -174,12 +162,9 @@ def get_instrument_entry(entry_id: str) -> InstrumentEntry:
         InstrumentEntry: The entry.
 
     Raises:
-        KeyError: If there is no such entry, or it is a sounder.
+        KeyError: If there is no such entry.
     """
-    entry = get_entry(entry_id)
-    if not is_analyzable(entry):
-        raise KeyError(f"{entry_id!r} is a sounder")
-    return entry
+    return get_entry(entry_id)
 
 
 def _unique_name(name: str, names: set[str]) -> str:
@@ -219,7 +204,7 @@ def _describe_grouping(entry: InstrumentEntry, key: str, first: int) -> str | No
 
 
 def _merge_instruments(
-    system: dict, built: dict, replace: bool
+    system: dict, built: dict, replace: bool, keep_attitude: bool
 ) -> tuple[dict, list[dict], list[str]]:
     """
     Merges built instruments (and their attitude) into a satellite or
@@ -229,6 +214,7 @@ def _merge_instruments(
         system (dict): The satellite or constellation (not modified).
         built (dict): The satellite that carries the built instruments.
         replace (bool): `True`, to replace the instruments of the system.
+        keep_attitude (bool): `True`, to keep the attitude of the system.
 
     Returns:
         tuple[dict, list[dict], list[str]]: The merged system, the added
@@ -244,7 +230,9 @@ def _merge_instruments(
         names.add(instrument["name"])
         added.append(instrument)
     attitude = built.get("attitude")
-    if attitude is not None:
+    if keep_attitude:
+        pass
+    elif attitude is not None:
         # the attitude sets the velocity frame of the body
         framed = [i for i in kept if i.pop("velocity_frame", None) is not None]
         if framed:
@@ -300,14 +288,20 @@ def add_instrument(
             attitude=payload.attitude,
         ).model_dump(mode="json", exclude_none=True)
 
+    # (sounders without an attitude leave that of the other instruments)
+    keep_attitude = (
+        payload.attitude is None
+        and not request.replace
+        and all(is_sounder(instrument) for instrument in payload.instruments)
+    )
     result, added, merge_notes = _merge_instruments(
-        request.system, built, request.replace
+        request.system, built, request.replace, keep_attitude
     )
     notes.extend(merge_notes)
     kept = len(result["instruments"]) - len(added)  # instruments kept
-    changed = (None if system.attitude is None else system.attitude.model_dump()) != (
-        None if payload.attitude is None else payload.attitude.model_dump()
-    )
+    changed = not keep_attitude and (
+        None if system.attitude is None else system.attitude.model_dump()
+    ) != (None if payload.attitude is None else payload.attitude.model_dump())
     if changed and kept > 0:
         notes.append(
             f"The attitude is now {entry.name}'s validated attitude, which also "

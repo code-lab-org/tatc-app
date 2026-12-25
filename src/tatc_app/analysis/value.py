@@ -1,0 +1,182 @@
+"""
+Value of the members of a design: how the statistics of a region change
+without each satellite (or constellation), ground station, or relay.
+
+The statistics are weighted means over the points of a region, so each
+parallel task gives, for its chunk of points, the weighted sums of the points'
+values with every member and without each, from the observations (or links) it
+already has, and `summarize_member_value` adds them up.
+
+@author: Paul T. Grogan <paul.grogan@asu.edu>
+"""
+
+from datetime import datetime
+from typing import Callable, Dict, Iterator, List, Optional
+
+import geopandas as gpd
+import numpy as np
+import pandas as pd
+from pydantic import BaseModel
+from tatc.analysis import reduce_observations
+
+from .response import DEADLINE_COLUMN, compute_observation_response
+from .schemas import EventResponseOptions, ValuedMember
+from .summary import (
+    MemberValue,
+    MemberValueSummary,
+    ValueMetrics,
+    Weighting,
+    point_weights,
+    seconds,
+)
+
+# the weighted sum of the values of points, and the sum of the weights of those
+# with a value, of each metric
+Totals = Dict[str, List[float]]
+
+
+class ValueSettings(BaseModel):
+    """
+    What parallel tasks need to measure the value of members.
+    """
+
+    members: List[ValuedMember]
+    weighting: Weighting
+    event_response: Optional[EventResponseOptions] = None
+
+
+def total_metrics(
+    points: pd.DataFrame, metrics: Dict[str, np.ndarray], settings: ValueSettings
+) -> Totals:
+    """
+    Adds up metrics of points, with the columns of their event response, if
+    assessed.
+
+    Args:
+        points (pandas.DataFrame): The points (with a point `geometry`).
+        metrics (Dict[str, numpy.ndarray]): The values of points (NaN for
+            none) of each metric (a field of `ValueMetrics`).
+        settings (ValueSettings): The settings.
+
+    Returns:
+        Dict[str, List[float]]: The totals of each metric.
+    """
+    values = dict(metrics)
+    if settings.event_response is not None:
+        values["responded"] = points["responded"].to_numpy(float)
+        values["response"] = seconds(points["response"])
+        if DEADLINE_COLUMN in points:
+            values["within_deadline"] = points[DEADLINE_COLUMN].to_numpy(float)
+    weights = point_weights(points, settings.weighting)
+    totals = {}
+    for name, value in values.items():
+        valid = np.isfinite(value)
+        totals[name] = [
+            float((value[valid] * weights[valid]).sum()),
+            float(weights[valid].sum()),
+        ]
+    return totals
+
+
+def total_coverage(  # pylint: disable=too-many-arguments
+    observations: gpd.GeoDataFrame,
+    points: gpd.GeoDataFrame,
+    start: datetime,
+    end: datetime,
+    settings: ValueSettings,
+    aggregate: Callable[[gpd.GeoDataFrame], gpd.GeoDataFrame],
+) -> List[Totals]:
+    """
+    Adds up the coverage of points with every member and without each.
+
+    Args:
+        observations (geopandas.GeoDataFrame): The observations of each
+            satellite (not aggregated).
+        points (geopandas.GeoDataFrame): The points.
+        start (datetime.datetime): The start of the analysis period.
+        end (datetime.datetime): The end of the analysis period.
+        settings (ValueSettings): The settings.
+        aggregate (Callable): Aggregates observations (such as into their
+            coincidences), giving a data frame with typed columns even if
+            empty.
+
+    Returns:
+        List[Dict[str, List[float]]]: The totals with every member, then those
+            without each (in order).
+    """
+
+    def subsets() -> Iterator[gpd.GeoDataFrame]:
+        yield observations
+        for member in settings.members:
+            yield observations[~observations["satellite"].isin(member.satellites)]
+
+    results = []
+    for subset in subsets():
+        aggregated = aggregate(subset)
+        reduced = reduce_observations(aggregated, targets=points).reset_index(drop=True)
+        samples = reduced["samples"].to_numpy()
+        if settings.event_response is not None:
+            reduced = compute_observation_response(
+                aggregated, reduced, start, end, settings.event_response.deadline
+            )
+        results.append(
+            total_metrics(
+                reduced,
+                {
+                    "observed": (samples >= 1).astype(float),
+                    "revisited": (samples >= 2).astype(float),
+                    "revisit": seconds(reduced["revisit"]),
+                },
+                settings,
+            )
+        )
+    return results
+
+
+def combine_totals(parts: List[Totals]) -> ValueMetrics:
+    """
+    Combines the totals of chunks of points into the metrics of the region.
+
+    Args:
+        parts (List[Dict[str, List[float]]]): The totals of each chunk of points.
+
+    Returns:
+        ValueMetrics: The metrics.
+    """
+    metrics = {}
+    for name in parts[0] if parts else []:
+        total, weight = np.sum([part[name] for part in parts], axis=0)
+        metrics[name] = float(total / weight) if weight > 0 else None
+    return ValueMetrics(**metrics)
+
+
+def summarize_member_value(
+    parts: List[List[Totals]], settings: ValueSettings
+) -> MemberValueSummary:
+    """
+    Combines the totals of chunks of points into the metrics of the region.
+
+    Args:
+        parts (List[List[Dict[str, List[float]]]]): The totals of each chunk of
+            points, with every member and without each.
+        settings (ValueSettings): The settings.
+
+    Returns:
+        MemberValueSummary: The metrics with every member and without each.
+    """
+
+    def combine(index: int) -> ValueMetrics:
+        return combine_totals([part[index] for part in parts])
+
+    return MemberValueSummary(
+        design=combine(0),
+        members=[
+            MemberValue(
+                name=member.name,
+                kind=member.kind,
+                satellites=len(member.satellites) or None,
+                without=combine(i + 1),
+            )
+            for i, member in enumerate(settings.members)
+        ],
+    )

@@ -5,10 +5,13 @@
 
 import { usesRegion } from "./analysis.js";
 import { design } from "./design-state.js";
-import { formatValue, showResultsTable } from "./index.js";
+import { formatDuration, formatValue, showResultsTable } from "./index.js";
+import { matchesRegion, readMatchups, showMatchupData, writeMatchups } from "./matchups.js";
 import { boxPolygon, getCellsSpec, getPointsSpec, getRegionMask } from "./region.js";
-import { renderCoverageSummary, renderLatencySummary, renderRegionSummary } from "./summary.js";
-import { COVERAGE_TERMS } from "./terms.js";
+import { readSweep, showSweepData, writeSweep } from "./sweep.js";
+import { showTaskingData, readTasking, tasksGrid, writeTasking } from "./tasking.js";
+import { memberValueMetrics, renderCoverageSummary, renderLatencySummary, renderRegionSummary, renderSoundingSummary } from "./summary.js";
+import { COVERAGE_TERMS, RESPONSE_TERMS } from "./terms.js";
 import { viewer } from "./viewer.js";
 
 // An invalid input of an analysis, shown as the error of the Analysis tab.
@@ -17,7 +20,7 @@ export class InputError extends Error {}
 // --- Inputs shared by analyses ---
 
 // Gets a number input, or null if blank.
-function optionalNumber(selector) {
+export function optionalNumber(selector) {
   const text = String($(selector).val()).trim();
   return text === "" ? null : Number(text);
 }
@@ -106,6 +109,184 @@ function writeSampleSize(sampleSize) {
   $("#sample-size-max").val(max ? inputNumber(max / 1000) : "");
 }
 
+// Reads the options of event response, or null if not assessed.
+function readEventResponse() {
+  if (!$("#event-response-enabled").is(":checked")) {
+    return null;
+  }
+  const deadline = optionalNumber("#event-response-deadline");
+  if (deadline !== null && !(deadline > 0)) {
+    throw new InputError("The deadline must be positive (or blank).");
+  }
+  return {
+    deadline: deadline === null ? null : deadline * Number($("#event-response-deadline-unit").val())
+  };
+}
+
+// Reads a non-negative number input, scaled to SI units (blank for none, or
+// for a default).
+function readAmount(selector, name, scale, blank) {
+  const value = optionalNumber(selector);
+  if (value === null) {
+    return blank;
+  }
+  if (!(value >= 0)) {
+    throw new InputError("The " + name + " must not be negative.");
+  }
+  return value * scale;
+}
+
+// Reads the options of crosslinks, or null for none.
+function readCrosslinks() {
+  if (!$("#crosslinks-enabled").is(":checked")) {
+    return null;
+  }
+  const range = readAmount("#crosslinks-range", "maximum range", 1000, null);
+  if (range === 0) {
+    throw new InputError("The maximum range must be positive (or blank).");
+  }
+  return {
+    links: $("#crosslinks-links").val(),
+    min_grazing_altitude: readAmount("#crosslinks-altitude", "minimum grazing altitude", 1000, 0),
+    max_range: range,
+    crosslink_time: readAmount("#crosslinks-time", "time of a crosslink", 1, 0),
+    buffer_time: readAmount("#crosslinks-buffer", "time between crosslinks", 1, 0)
+  };
+}
+
+// Sets the inputs of crosslinks from their options (none to turn them off).
+function writeCrosslinks(crosslinks) {
+  $("#crosslinks-enabled").prop("checked", Boolean(crosslinks));
+  $("#crosslinks-options").toggle(Boolean(crosslinks));
+  if (!crosslinks) {
+    return;
+  }
+  $("#crosslinks-links").val(crosslinks.links || "all");
+  $("#crosslinks-altitude").val(inputNumber((crosslinks.min_grazing_altitude || 0) / 1000));
+  $("#crosslinks-range").val(crosslinks.max_range ? inputNumber(crosslinks.max_range / 1000) : "");
+  $("#crosslinks-time").val(inputNumber(crosslinks.crosslink_time || 0));
+  $("#crosslinks-buffer").val(inputNumber(crosslinks.buffer_time || 0));
+}
+
+// The rows of a CSV file of a timeline of links between satellites (its
+// members) and targets.
+function timelineRows(timeline) {
+  const epoch = new Date(timeline.epoch).getTime();
+  return _.map(timeline.start, function(start, k) {
+    const end = timeline.end[k];
+    return [
+      timeline.members[timeline.member[k]],
+      timeline.targets[timeline.target[k]],
+      new Date(epoch + start * 1000).toISOString(),
+      end === null ? "" : new Date(epoch + end * 1000).toISOString(),
+      end === null ? "" : (end - start).toFixed(1)
+    ];
+  });
+}
+
+// The CSV file of a timeline of links, or none without it.
+export function timelineExtras(timeline, label, filename, target) {
+  return timeline ? [{
+    label: label,
+    filename: filename,
+    columns: ["satellite", target, "start", "end", "duration_s"],
+    rows: timelineRows(timeline)
+  }] : [];
+}
+
+// Reads the options of data volumes, or null if not analyzed.
+function readDataFlow() {
+  if (!$("#data-flow-enabled").is(":checked")) {
+    return null;
+  }
+  const step = Number($("#data-flow-step").val());
+  if (!(step >= 1)) {
+    throw new InputError("The time step of data volumes must be at least 1 second.");
+  }
+  if ($("#crosslinks-enabled").is(":checked")) {
+    throw new InputError("Data volumes cannot be analyzed with crosslinks between satellites: turn one off.");
+  }
+  return { step: step };
+}
+
+// Sets the inputs of data volumes from their options (none to turn them off).
+function writeDataFlow(dataFlow) {
+  $("#data-flow-enabled").prop("checked", Boolean(dataFlow));
+  $("#data-flow-options").toggle(Boolean(dataFlow));
+  $("#data-flow-step").val(inputNumber((dataFlow && dataFlow.step) || 30));
+}
+
+// The CSV files of data volumes (none if not analyzed, by their summary).
+function dataFlowExtras(flow) {
+  return flow ? [{
+    label: "Satellite data CSV",
+    filename: "latency-satellite-data.csv",
+    columns: ["satellite", "generated_bits", "delivered_bits", "lost_bits", "stored_bits", "peak_stored_bits", "storage_bits"],
+    rows: _.map(flow.satellites, function(s) {
+      return [s.name, s.generated, s.delivered, s.lost, s.stored, s.peak_stored, s.storage];
+    })
+  }, {
+    label: "Receiver data CSV",
+    filename: "latency-receiver-data.csv",
+    columns: ["receiver", "relay", "antennas", "busy_share", "volume_bits"],
+    rows: _.map(flow.receivers, function(r) { return [r.name, r.relay, r.antennas, r.busy, r.volume]; })
+  }] : [];
+}
+
+// Sets the inputs of event response from its options (none to turn it off).
+function writeEventResponse(eventResponse) {
+  $("#event-response-enabled").prop("checked", Boolean(eventResponse));
+  $("#event-response-options").toggle(Boolean(eventResponse));
+  const seconds = Number(eventResponse && eventResponse.deadline);
+  if (seconds > 0) {
+    // the largest unit of which it is a whole number (or else minutes)
+    const unit = _.find([86400, 3600], function(u) { return seconds % u == 0; }) || 60;
+    $("#event-response-deadline-unit").val(String(unit));
+    $("#event-response-deadline").val(inputNumber(seconds / unit));
+  } else {
+    $("#event-response-deadline").val("");
+  }
+}
+
+// Reads the options of the value of each member, or null if not measured.
+function readMemberValue() {
+  return $("#member-value-enabled").is(":checked")
+    ? { satellites: $("#member-value-satellites").val() }
+    : null;
+}
+
+// Sets the inputs of the value of each member from its options (none to turn it
+// off).
+function writeMemberValue(memberValue) {
+  $("#member-value-enabled").prop("checked", Boolean(memberValue));
+  $("#member-value-options").toggle(Boolean(memberValue));
+  $("#member-value-satellites").val((memberValue && memberValue.satellites) || "members");
+}
+
+// The CSV file of the value of each member of the design (none if not measured,
+// by the summary of results of a type): the metrics of the design, and those
+// without each member.
+function memberValueExtras(summary, type) {
+  const value = summary && summary.member_value;
+  if (!value) {
+    return [];
+  }
+  const metrics = memberValueMetrics(value, type);
+  const row = function(name, kind, satellites, values) {
+    return [name, kind, satellites].concat(_.map(metrics, function(m) { return values[m.key]; }));
+  };
+  return [{
+    label: "Member value CSV",
+    filename: type + "-member-value.csv",
+    columns: ["without", "kind", "satellites"].concat(_.map(metrics, function(m) {
+      return m.key + { share: "", duration: "_s", volume: "_bits" }[m.kind];
+    })),
+    rows: [row("", "", null, value.design)].concat(_.map(value.members, function(m) {
+      return row(m.name, m.kind, m.satellites, m.without);
+    }))
+  }];
+}
+
 // Reads the options of coincident observations.
 function readCoincidence() {
   const minPlatforms = Number($("#coincidence-min").val());
@@ -142,6 +323,46 @@ function hours(seconds) {
   return seconds === null ? null : seconds / 3600;
 }
 
+function percent(share) {
+  return share === null || share === undefined ? null : 100 * share;
+}
+
+// The columns of the event response of points (none if not assessed, by its
+// summary).
+function responseColumns(summary) {
+  if (!summary) {
+    return [];
+  }
+  return [
+    { title: "Events answered (%)", key: "responded_pct", format: fixed2 },
+    { title: "Mean response (h)", key: "response_h", format: fixed2 },
+    { title: "Median response (h)", key: "response_p50_h", format: fixed2 },
+    { title: "90th pct. response (h)", key: "response_p90_h", format: fixed2 },
+    { title: "Longest response (h)", key: "max_response_h", format: fixed2 }
+  ].concat(summary.deadline
+    ? [{ title: "Answered within " + formatDuration(summary.deadline) + " (%)", key: "within_deadline_pct", format: fixed2 }]
+    : []);
+}
+
+// The values of the event response of a point (see `responseColumns`).
+function responseValues(summary, p) {
+  return summary ? {
+    responded_pct: percent(p.responded),
+    response_h: hours(p.response),
+    response_p50_h: hours(p.response_p50),
+    response_p90_h: hours(p.response_p90),
+    max_response_h: hours(p.max_response),
+    within_deadline_pct: percent(p.within_deadline)
+  } : {};
+}
+
+// The note on the event response of points of results of a type.
+function responseNote(summary, type) {
+  return summary
+    ? " Response is the time from an event, equally likely to begin at any time of the period, to " + RESPONSE_TERMS[type].answer + "."
+    : "";
+}
+
 // The columns of the statistics of points shared by results of a type.
 function pointColumns(type) {
   return [
@@ -165,18 +386,38 @@ function pointRows(result, values) {
   });
 }
 
-// Shows the statistics of points of coverage or coincidence results, with
-// those of their sampling sufficiency and ground sample sizes, if assessed.
+// The CSV file of the soundings of a result.
+function soundingExtras(soundings) {
+  const epoch = new Date(soundings.epoch).getTime();
+  return [{
+    label: "Soundings CSV",
+    filename: "soundings.csv",
+    columns: ["satellite", "instrument", "kind", "time", "latitude_deg", "longitude_deg", "transmitter", "direction"],
+    rows: _.map(soundings.time, function(time, i) {
+      const source = soundings.sources[soundings.source[i]];
+      return [
+        source.satellite, source.instrument, source.kind, new Date(epoch + time * 1000).toISOString(),
+        soundings.latitude[i], soundings.longitude[i], soundings.transmitters[soundings.transmitter[i]] || "",
+        { 0: "setting", 1: "rising" }[soundings.rising[i]] || ""
+      ];
+    })
+  }];
+}
+
+// Shows the statistics of points of coverage, coincidence, or sounding results,
+// with those of their sampling sufficiency, ground sample sizes, and event
+// response, if assessed.
 function showCoverageData(analysis, onCompare) {
   const result = analysis.result;
   const terms = COVERAGE_TERMS[analysis.type];
   const coincidence = analysis.type == "coincidence";
+  const soundings = analysis.type == "soundings";
   const sufficiency = result.summary && result.summary.sufficiency;
   const sampleSize = result.summary && result.summary.sample_size;
-  const percent = function(share) { return share === null || share === undefined ? null : 100 * share; };
+  const eventResponse = result.summary && result.summary.event_response;
   const km = function(meters) { return meters === null || meters === undefined ? null : meters / 1000; };
-  let columns = pointColumns(analysis.type).concat([
-    { title: coincidence ? "Mean coincidence duration (s)" : "Mean access (s)", key: "access_s", format: fixed2 },
+  let columns = pointColumns(analysis.type).concat(soundings ? [{ title: "Soundings", key: "soundings" }] : [], [
+    { title: coincidence || soundings ? terms.access + " (s)" : "Mean access (s)", key: "access_s", format: fixed2 },
     { title: terms.revisitAxis + " (h)", key: "revisit_h", format: fixed2 }
   ]);
   if (sufficiency) {
@@ -204,11 +445,12 @@ function showCoverageData(analysis, onCompare) {
         : []
     );
   }
+  columns = columns.concat(responseColumns(eventResponse));
   showResultsTable({
-    title: coincidence ? "Coincidence Statistics" : "Coverage Statistics",
+    title: { coverage: "Coverage", coincidence: "Coincidence", soundings: "Sounding" }[analysis.type] + " Statistics",
     columns: columns,
     rows: pointRows(result, function(p) {
-      return _.assign({ access_s: p.access, revisit_h: hours(p.revisit) }, sufficiency ? {
+      return _.assign({ access_s: p.access, revisit_h: hours(p.revisit), soundings: p.soundings }, sufficiency ? {
         relative_error_pct: percent(p.relative_error),
         sampling_error: p.sampling_error,
         effective_samples: p.effective_samples,
@@ -221,27 +463,39 @@ function showCoverageData(analysis, onCompare) {
         sample_size_min_km: km(p.sample_size_min),
         observations_sized: p.observations_sized,
         observations_meeting: p.observations_meeting
-      } : {});
+      } : {}, responseValues(eventResponse, p));
     }),
     filename: analysis.type + "-points",
     note: (coincidence
       ? "Statistics of the coincident observations of each point over the analysis period: periods when enough platforms observe it at once."
+      : soundings
+      ? "Statistics of the soundings within the radius of each point over the analysis period. Those that overlap in time count once in times sounded."
       : "Statistics of each point over the analysis period. Overlapping observations by several satellites count once.") +
-      (sufficiency ? " " + terms.revisitAxis + " runs from the end of one to the start of the next; times between samples run between their midpoints." : ""),
-    summary: result.summary ? function(container) { renderCoverageSummary(container, result.summary, terms); } : null,
-    onCompare: onCompare
+      (sufficiency ? " " + terms.revisitAxis + " runs from the end of one to the start of the next; times between samples run between their midpoints." : "") +
+      responseNote(eventResponse, analysis.type),
+    summary: result.summary ? function(container) {
+      if (soundings) {
+        renderSoundingSummary(container, result.summary);
+      } else {
+        renderCoverageSummary(container, result.summary, terms);
+      }
+    } : null,
+    onCompare: onCompare,
+    extras: (soundings ? soundingExtras(result.soundings) : []).concat(memberValueExtras(result.summary, analysis.type))
   });
 }
 
 // --- Analysis types ---
 
-// For each analysis: whether it analyzes a region (`"optional"` if it may,
-// see `usesRegion`), whether it samples a grid of points and cells of the
+// For each analysis: whether it analyzes a region (or a function that tests it,
+// if it may, see `usesRegion`), whether it samples a grid of points and cells of the
 // region (or else analyzes the region itself, shown by its outline), and
 // whether it shows its results with a layer of targets (points and cells
 // colored by a metric, see `DISPLAY_MODES`). `readInputs(base)` adds its
 // inputs to the inputs shared by all analyses (see `getBasePayload`),
-// throwing an `InputError` if invalid, and `showData(analysis, onCompare)`
+// throwing an `InputError` if invalid. It takes the sounders of satellites if
+// `sounders`, or else their other instruments. The viewer animates results, unless
+// `animated` is false. `showData(analysis, onCompare)`
 // shows its results (see `analysisResult`).
 export const ANALYSES = {
   coverage: {
@@ -255,12 +509,16 @@ export const ANALYSES = {
     readInputs: function(base) {
       return _.assign(base, readGrid(), {
         sufficiency: readSufficiency(),
-        sample_size: readSampleSize()
+        sample_size: readSampleSize(),
+        event_response: readEventResponse(),
+        member_value: readMemberValue()
       });
     },
     writeInputs: function(request) {
       writeSufficiency(request.sufficiency);
       writeSampleSize(request.sample_size);
+      writeEventResponse(request.event_response);
+      writeMemberValue(request.member_value);
     },
     showData: showCoverageData
   },
@@ -275,13 +533,17 @@ export const ANALYSES = {
     readInputs: function(base) {
       return _.assign(base, readGrid(), {
         sufficiency: readSufficiency(),
-        sample_size: readSampleSize()
+        sample_size: readSampleSize(),
+        event_response: readEventResponse(),
+        member_value: readMemberValue()
       }, readCoincidence());
     },
     writeInputs: function(request) {
       writeCoincidence(request);
       writeSufficiency(request.sufficiency);
       writeSampleSize(request.sample_size);
+      writeEventResponse(request.event_response);
+      writeMemberValue(request.member_value);
     },
     showData: showCoverageData
   },
@@ -290,7 +552,7 @@ export const ANALYSES = {
     description: "Ground track swaths of the checked instruments, accumulating in segments over the animation. " +
       "Limited to a region, also the share of its area observed over the analysis period, its observations and revisit, " +
       "and optionally the areas several satellites observe in common within a time difference.",
-    region: "optional",
+    region: function() { return $("#swaths-region-enabled").is(":checked"); },
     grid: false,
     targetLayer: false,
     endpoint: "/analyze/swaths",
@@ -401,57 +663,152 @@ export const ANALYSES = {
       });
     }
   },
+  soundings: {
+    label: "Soundings",
+    description: "Radio occultations, limb scans, and reflections of navigation signals by the checked sounders, " +
+      "and how they cover a grid of points. Animates soundings accumulating, or shows final statistics.",
+    region: true,
+    grid: true,
+    targetLayer: true,
+    sounders: true,
+    endpoint: "/analyze/soundings",
+    readInputs: function(base) {
+      const radius = Number($("#soundings-radius").val());
+      const step = Number($("#soundings-step").val());
+      if (!(radius > 0 && radius <= 2000)) {
+        throw new InputError("The radius of a sounding must be positive, up to 2000 km.");
+      }
+      if (!(Number.isInteger(step) && step >= 1 && step <= 3600)) {
+        throw new InputError("The step of reflections must be a whole number of seconds from 1 to 3600.");
+      }
+      return _.assign(base, readGrid(), {
+        radius: radius * 1000,
+        reflection_step: step,
+        sufficiency: readSufficiency(),
+        event_response: readEventResponse(),
+        member_value: readMemberValue()
+      });
+    },
+    writeInputs: function(request) {
+      $("#soundings-radius").val(inputNumber((request.radius || 250e3) / 1000));
+      $("#soundings-step").val(inputNumber(request.reflection_step || 60));
+      writeSufficiency(request.sufficiency);
+      writeEventResponse(request.event_response);
+      writeMemberValue(request.member_value);
+    },
+    showData: showCoverageData
+  },
   latency: {
     label: "Data Latency (Ground Stations)",
-    description: "Latency from the observation of each point to its downlink at a ground station. " +
-      "Animates contacts with ground stations and observations awaiting downlink.",
+    description: "Latency from the observation of each point to its downlink at a ground station, directly or " +
+      "through relays and crosslinks. Animates these links and observations awaiting downlink.",
     region: true,
     grid: true,
     targetLayer: true,
     endpoint: "/analyze/latency",
     readInputs: function(base) {
-      if (design.stations.length == 0) {
-        throw new InputError("Add at least one ground station.");
+      if (design.stations.length == 0 && design.relays.length == 0) {
+        throw new InputError("Add at least one ground station or relay.");
       }
       return _.assign(base, readGrid(), {
         stations: design.stations,
-        during_contact: $("#latency-contact").val()
+        relays: design.relays,
+        crosslinks: readCrosslinks(),
+        during_contact: $("#latency-contact").val(),
+        onboard_processing: readAmount("#latency-onboard", "onboard processing time", 60, 0),
+        processing: readAmount("#latency-processing", "ground processing time", 60, 0),
+        data_flow: readDataFlow(),
+        event_response: readEventResponse(),
+        member_value: readMemberValue()
       });
     },
     writeInputs: function(request) {
       if (request.during_contact) {
         $("#latency-contact").val(request.during_contact);
       }
+      writeCrosslinks(request.crosslinks);
+      $("#latency-onboard").val(inputNumber((request.onboard_processing || 0) / 60));
+      $("#latency-processing").val(inputNumber((request.processing || 0) / 60));
+      writeDataFlow(request.data_flow);
+      writeEventResponse(request.event_response);
+      writeMemberValue(request.member_value);
     },
     showData: function(analysis, onCompare) {
       const result = analysis.result;
-      const contacts = result.contacts;
-      const epoch = new Date(contacts.epoch).getTime();
+      const eventResponse = result.summary && result.summary.event_response;
       showResultsTable({
         title: "Data Latency Statistics",
-        columns: pointColumns("latency").concat([{ title: "Mean latency (h)", key: "latency_h", format: fixed2 }]),
-        rows: pointRows(result, function(p) { return { latency_h: hours(p.latency) }; }),
+        columns: pointColumns("latency").concat(
+          [{ title: "Mean latency (h)", key: "latency_h", format: fixed2 }],
+          responseColumns(eventResponse)
+        ),
+        rows: pointRows(result, function(p) {
+          return _.assign({ latency_h: hours(p.latency) }, responseValues(eventResponse, p));
+        }),
         filename: "latency-points",
-        note: "Statistics of each point over the analysis period.",
+        note: "Statistics of each point over the analysis period." + responseNote(eventResponse, "latency"),
         summary: result.summary ? function(container) { renderLatencySummary(container, result.summary); } : null,
         onCompare: onCompare,
-        extras: [{
-          label: "Contacts CSV",
-          filename: "latency-contacts.csv",
-          columns: ["satellite", "ground_station", "start", "end", "duration_s"],
-          rows: _.map(contacts.start, function(start, k) {
-            const end = contacts.end[k];
-            return [
-              contacts.members[contacts.member[k]],
-              contacts.targets[contacts.target[k]],
-              new Date(epoch + start * 1000).toISOString(),
-              end === null ? "" : new Date(epoch + end * 1000).toISOString(),
-              end === null ? "" : (end - start).toFixed(1)
-            ];
+        extras: (result.summary && result.summary.stations ? [{
+          label: "Stations CSV",
+          filename: "latency-stations.csv",
+          columns: ["ground_station", "contacts", "duration_s", "mean_duration_s", "mean_gap_s", "longest_gap_s"],
+          rows: _.map(result.summary.stations, function(s) {
+            return [s.name, s.contacts, s.duration, s.mean_duration, s.mean_gap, s.longest_gap];
           })
-        }]
+        }] : []).concat(
+          dataFlowExtras(result.summary && result.summary.data_flow),
+          memberValueExtras(result.summary, "latency"),
+          timelineExtras(result.contacts, "Contacts CSV", "latency-contacts.csv", "ground_station"),
+          timelineExtras(result.relay_contacts, "Relay contacts CSV", "latency-relay-contacts.csv", "relay_satellite"),
+          timelineExtras(result.links, "Links CSV", "latency-links.csv", "ground_station"),
+          timelineExtras(result.relay_links, "Relay links CSV", "latency-relay-links.csv", "relay_satellite"),
+          timelineExtras(result.crosslinks, "Crosslinks CSV", "latency-crosslinks.csv", "crosslink_satellite")
+        )
       });
     }
+  },
+  sweep: {
+    label: "Design Sweep",
+    description: "Coverage, size, and cost of every combination of values of parameters of the design, such as altitudes " +
+      "and numbers of satellites, to find those that trade off best.",
+    region: true,
+    grid: true,
+    targetLayer: false,
+    animated: false,
+    endpoint: "/analyze/sweep",
+    readInputs: function(base) {
+      return readSweep(base, getPointsSpec(), readEventResponse());
+    },
+    writeInputs: function(request) {
+      writeSweep(request);
+      writeEventResponse(request.event_response);
+    },
+    showData: showSweepData
+  },
+  tasking: {
+    label: "Tasking of Agile Satellites",
+    description: "Schedule of images of requested targets by satellites that turn to point at one at a time, within the field of " +
+      "regard of the first checked instrument of each. Shows the images each satellite takes, and the requests left out.",
+    region: tasksGrid,
+    grid: true,
+    targetLayer: false,
+    endpoint: "/analyze/tasking",
+    readInputs: readTasking,
+    writeInputs: writeTasking,
+    showData: showTaskingData
+  },
+  matchups: {
+    label: "Surface, Radar, and Air Matchups",
+    description: "When the checked satellites observe the same places as surface stations, weather radars, and aircraft, " +
+      "to validate or complement their data. Animates matchups accumulating, or shows final statistics.",
+    region: matchesRegion,
+    grid: false,
+    targetLayer: true,
+    endpoint: "/analyze/matchups",
+    readInputs: readMatchups,
+    writeInputs: writeMatchups,
+    showData: showMatchupData
   },
   access: {
     label: "Point Access (Overflight)",

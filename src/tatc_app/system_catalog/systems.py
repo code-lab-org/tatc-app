@@ -66,8 +66,7 @@ class CatalogSpacecraft(BaseModel):
     as_of: date = Field(..., description="Date of the status.")
     instruments: list[CatalogInstrument] = Field(
         [],
-        description="Cataloged instruments it carries (other than sounders, "
-        + "which TAT-C analyzes with their own methods).",
+        description="Cataloged instruments it carries.",
     )
 
 
@@ -397,21 +396,28 @@ def _build_satellite(  # pylint: disable=too-many-arguments,too-many-positional-
     """
     Builds a satellite with cataloged instruments for an orbit. Instruments
     whose attitudes differ from those of the instruments before them (which a
-    satellite cannot carry together) are left out.
+    satellite cannot carry together) are left out. It has the cataloged
+    resources and communications of the spacecraft, by which latency analyses
+    size the flow of its data.
     """
+    communications = {
+        "resources": spacecraft.resources and spacecraft.resources.to_resources(),
+        "communications": spacecraft.communications
+        and spacecraft.communications.to_communications(),
+    }
     if not references:
         if request.instruments is not False and system.role not in NO_PAYLOAD_ROLES:
             notes.append(
                 f"{spacecraft.name} carries "
                 + (
-                    "no cataloged instrument other than sounders"
+                    "no cataloged instrument"
                     if request.instruments is True
                     else "none of the selected instruments"
                 )
                 + ", so it has TAT-C's default instrument (a field of regard of "
                 "180 degrees)."
             )
-        return Satellite(name=spacecraft.name, orbit=orbit)
+        return Satellite(name=spacecraft.name, orbit=orbit, **communications)
     payload, omitted = _fit_payload(references, spacecraft, orbit, request)
     if omitted:
         notes.append(
@@ -421,7 +427,7 @@ def _build_satellite(  # pylint: disable=too-many-arguments,too-many-positional-
             "attitudes: select which instruments to carry, or load the "
             "spacecraft again with the others."
         )
-    return payload.to_satellite(orbit, name=spacecraft.name)
+    return payload.to_satellite(orbit, name=spacecraft.name, **communications)
 
 
 def _serialize(satellite: Satellite, celestrak: CelestrakObject | None) -> dict:

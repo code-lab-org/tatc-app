@@ -442,6 +442,7 @@ def combine_swaths_task(  # pylint: disable=too-many-arguments,too-many-locals
         "swaths": json.loads(to_geojson(swaths.drop(columns="segment"))),
         "tracks": animation.tracks,
         "colors": animation.colors,
+        "tatc_version": animation.tatc_version,
         "systems": systems or {},
     }
     if region is not None:

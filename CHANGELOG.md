@@ -11,11 +11,151 @@ by `__version__` in `src/tatc_app/__init__.py`.
 
 ### Added
 
+- Matchups (`/analyze/matchups`, and Surface, Radar, and Air Matchups on the
+  Analysis tab): when satellites observe the same places as surface stations,
+  weather radars, and aircraft, to validate or complement their data. Stations and
+  radars are those of the 14 networks of the system catalog (such as ASOS, NEON,
+  USGS streamgages, and NEXRAD), optionally within a region, the target points of
+  the design, and radars added to it. Aircraft fly through waypoints, and match
+  satellites that observe their path within a time difference. Results have the
+  matchups of each network, station, radar, flight, and satellite, the share of the
+  coverage of radars observed, and the sites and radars that flights pass.
+  - `GET /catalog/surface-networks` lists the networks.
+  - Aircraft and radars are saved with the design.
+  - An analysis has up to `TATC_MAX_MATCHUP_SITES` sites (2,000 by default), and up
+    to `TATC_MAX_MATCHUP_RADAR_LOAD` radars times satellites times days (5,000 by
+    default). Update the server and workers together.
+- Tasking of agile satellites (`/analyze/tasking`, and Tasking of Agile Satellites
+  on the Analysis tab): the schedule of images of requested targets by satellites
+  that turn to point at one at a time, given how quickly they turn. Requests are
+  target points, each with any name, priority, and window of time, or every point
+  of a region's grid. Results have the share of requests imaged, why others are not
+  (out of reach, or for lack of time), waits, and a chart of the schedule, and the
+  map shows each request as it is imaged.
+  - Satellites optionally receive requests and deliver images only at contacts with
+    ground stations.
+  - Target points can be edited, and added as a list.
+  - An analysis has up to `TATC_MAX_TASKING_REQUESTS` requests (1,000 by default),
+    and up to `TATC_MAX_TASKING_LOAD` requests times satellites times days (100,000
+    by default). Update the server and workers together.
+- Analyses of soundings (`/analyze/soundings`, and Soundings on the Analysis
+  tab): the radio occultations, limb scans, and reflections of navigation signals
+  that satellites collect, their number, latitudes, and local times of day, and
+  how they cover a grid of points, each sounding observing the points within a
+  radius. The map shows each sounding as it is made. Results have the statistics
+  of coverage, with any sampling sufficiency, event response, and value of each
+  satellite.
+  - Limb, radio occultation, and GNSS reflectometry instruments have forms, and
+    are listed in the instrument catalog and carried by satellites of the system
+    catalog (such as COSMIC-2, CYGNSS, Aura, and Metop). Other analyses skip them,
+    and refuse a satellite with no other instrument (HTTP 422).
+  - An analysis has up to `TATC_MAX_SOUNDINGS` soundings (250,000 by default) and
+    `TATC_MAX_SOUNDING_OBSERVATIONS` observations of points by them (2 million by
+    default), as estimated. Update the server and workers together.
+- Design sweeps (`/analyze/sweep`, and Design Sweep on the Analysis tab): the
+  coverage of a region, and any event response, of every combination of values of
+  up to four parameters of a design (listed, or as a range such as `400:800:50`),
+  with the size of the spacecraft that vary
+  and, from the costs given, the cost of their development, production, launch,
+  and operations. The results compare the designs by two metrics, mark those that
+  no other beats, and set the design to one chosen. A saved sweep keeps all of its
+  designs.
+  - A sweep counts as one running analysis, of up to `TATC_MAX_SWEEP_DESIGNS`
+    designs (200 by default) and `TATC_MAX_SWEEP_POINTS` points over all designs
+    (100,000 by default). Update the server and workers together.
+- Spacecraft sizing of a design (`POST /size/spacecraft`, and Sizing on the
+  Design tab): the propellant, launch mass, velocity budget, and orbit lifetime
+  of each satellite, with its solar arrays and battery if assumed, and whether
+  its orbit lasts its life and decays in time after it. A new tab of the
+  satellite dialog sets what is known of a spacecraft (its masses, power, design
+  life, drag area, and propulsion), and instruments have a mass and power. The
+  assumptions common to all satellites are saved with the design.
+- Data volumes of latency analyses (`dataFlow` of their requests): latency given
+  the data that satellites generate and store, the rates of their links, and the
+  antennas of ground stations and relays, rather than the timing of contacts
+  alone. Results give the data generated, delivered, lost, and stored by each
+  satellite and over time, the data through each station and relay and how busy
+  its antennas are, and the links taken, which the map animates. The value of
+  each member includes the data delivered.
+  - A new tab of the satellite dialog sets the data rate, storage, and downlink
+    rate of satellites, and stations and relays have a number of antennas.
+  - Satellites, ground stations, and relays loaded from the TAT-C system catalog
+    have their cataloged storage, transmitters, and antennas, if published.
+  - An analysis has up to `TATC_MAX_FLOW_SAMPLES` time steps over all satellites
+    (3 million by default).
+- Value of each member of a design, of coverage, coincidence, and latency
+  analyses (`memberValue` of their requests): how the share of the region
+  observed (or downlinked), the mean revisit (or latency), and any event
+  response change without each satellite, or each satellite or constellation,
+  and without each ground station and relay, for up to
+  `TATC_MAX_VALUED_MEMBERS` members (100 by default).
+- Latency analyses downlink observations through relays and crosslinks, and
+  include processing times:
+  - Relays (`relays` of requests) of geostationary satellites, such as NASA's
+    Tracking and Data Relay Satellites, which `GET /catalog/relays` gives.
+    An analysis needs a ground station or a relay.
+  - Crosslinks (`crosslinks`) between the satellites of the design, which
+    forward data to the satellite that can downlink them first, for up to
+    `TATC_MAX_LINKED_SATELLITES` satellites (100 by default).
+  - The time to process data onboard before they are sent
+    (`onboardProcessing`), and on the ground (`processing`), which counts
+    toward the latency and event response.
+  - Results give the contacts with each relay, the share of observations
+    downlinked through relays and crosslinks, and the timelines of both, which
+    the map animates.
+- Forms for more of TAT-C's designs of satellites and constellations:
+  - Precessing orbits, whose local time of day drifts through the day over a
+    period.
+  - Common-ground-track constellations, whose satellites trail an orbit along its
+    ground track by a list of delays (also new in requests).
+  - Walker constellations whose satellites do not divide evenly among planes: fill
+    each plane in turn (as before), or spread them over every plane.
+  - Streets-of-coverage constellations sized by a minimum elevation angle.
+  - Attitudes: fixed angles, pointing at targets, or following the sun glint, on a
+    new tab of the satellite dialog. (Schedules of attitudes and angle profiles
+    are edited in the JSON tab.)
+- Every country of the bundled map is listed as a region (`GET
+  /generate/countries`), and a region with no points at the distance of its grid
+  says so.
+- Saved runs keep the version of TAT-C that gave their results
+  (`tatc_version`, also of analysis results), and comparing runs warns if
+  their versions differ or were not recorded (as for runs saved before).
+- Ground station catalog: the Latency analysis adds stations of the ground
+  networks of the TAT-C system catalog (NASA's Near Earth Network, NOAA's
+  stations, and those of commercial services), which `GET /catalog/networks`
+  lists. Stations have a ground elevation.
+- Latency results give the contacts with each ground station (`stations` of
+  their summary): their number, total and mean duration, and the longest and
+  mean time between them.
+- Event response time of coverage, coincidence, and latency analyses
+  (`eventResponse` of their requests): the time from an event, equally likely
+  to begin at any time of the analysis period, to the next observation (or
+  coincidence) of its place, or to the delivery of an observation. Results give
+  the mean, median, 90th percentile, and longest response, the share of events
+  answered, and, with a deadline, the share answered within it, for each point
+  and over the region.
 - The documentation is built on pull requests and published to GitHub Pages
   on each push to `main`.
 
 ### Changed
 
+- Saved runs migrate to version 3 of the database schema on first use, with no
+  version of TAT-C for existing runs.
+- The Information tab shows the version of TAT-C installed on the server, also
+  the `x-tatc-version` of the OpenAPI schema, rather than a fixed one.
+- Require TAT-C 3.12 (>= 3.12.0, < 3.13). Update workers with the server.
+  Some results change, so runs saved before differ from new ones:
+  - The points of Fibonacci lattices, and of the last row and column of
+    equally spaced grids, move slightly.
+  - Equally spaced cells cover the whole region, including those whose centers
+    are outside its bounds, which were left out.
+  - Instruments with fields of regard wider than 180 degrees observe to the
+    horizon, rather than less the wider they are.
+- The system catalog adds CYGNSS.
+- Regions follow their edges as drawn, straight in longitude and latitude,
+  including swath regions with edges longer than 180 degrees of longitude. In
+  requests, a region across the antimeridian has longitudes beyond 180 degrees
+  (such as 170 to 190).
 - ID tokens are validated with `joserfc` (now a direct dependency), as
   `authlib.jose` is deprecated.
 - Only published releases are deployed, not each push to `main`: the server
@@ -25,6 +165,16 @@ by `__version__` in `src/tatc_app/__init__.py`.
 
 ### Fixed
 
+- Double clicking a satellite, ground station, or relay of a list opens it.
+- Regions that reach the South Pole, such as the globe, no longer stop the map
+  from rendering.
+- Results are animated when a wide footprint barely crosses the antimeridian,
+  which failed (HTTP 500).
+- The database of saved designs and runs opens again after an earlier release
+  of the server has opened it.
+- Regions across the antimeridian: a longitude minimum greater than the maximum
+  (such as 170 to -170) gives the region across it, and custom regions follow
+  the polygon drawn on the globe. Their grids went the long way around.
 - The schema reference documents the changes to a saved run (`RunUpdate`),
   and the README's link to the changelog works in the documentation.
 - Timelines of analysis results no longer use pandas behavior deprecated in

@@ -7,7 +7,7 @@
 import { ANALYSES } from "./analysis-types.js";
 import { analysisResult, getAnalysisType, setAnalysisInputs, startAnalysis } from "./analysis.js";
 import { design, exportDesign, importDesign } from "./design-state.js";
-import { durationUnit, formatDuration, formatError, formatKilometers, formatShare, formatValue, sendJson } from "./index.js";
+import { durationUnit, formatDuration, formatError, formatKilometers, formatShare, formatValue, formatVolume, sendJson } from "./index.js";
 import { comparisonChart } from "./summary.js";
 import { COVERAGE_TERMS } from "./terms.js";
 
@@ -27,7 +27,7 @@ function actionButton(icon, label, onClick) {
 }
 
 // Shows a status message that fades after a while.
-function flashStatus(element, text) {
+export function flashStatus(element, text) {
   element.stop(true, true).text(text).show().delay(4000).fadeOut();
 }
 
@@ -166,6 +166,15 @@ const CURRENT_RUN = "current";
 let savedDesigns = [];
 let collapsedGroups = {};
 
+// The metrics of the event response of runs (that assess it).
+const RESPONSE_METRICS = [
+  { label: "Events answered by the deadline", optional: true, value: function(s) { return s.event_response && s.event_response.within_deadline; }, kind: "share" },
+  { label: "Response deadline", optional: true, value: function(s) { return s.event_response && s.event_response.deadline; }, kind: "duration" },
+  { label: "Mean response time", optional: true, value: function(s) { return s.event_response && s.event_response.response && s.event_response.response.mean; }, kind: "duration" },
+  { label: "Median 90th percentile response time", optional: true, value: function(s) { return s.event_response && s.event_response.response_p90 && s.event_response.response_p90.median; }, kind: "duration" },
+  { label: "Events answered in the period", optional: true, value: function(s) { return s.event_response && s.event_response.responded; }, kind: "share" }
+];
+
 // The metrics of runs of coverage-like analyses (see `COVERAGE_TERMS`).
 function coverageRunMetrics(terms) {
   const twice = terms.twice.charAt(0).toUpperCase() + terms.twice.slice(1);
@@ -187,6 +196,7 @@ function coverageRunMetrics(terms) {
       // ground sample sizes (of runs that size them)
       { label: "Median ground sample size", optional: true, value: function(s) { return s.sample_size && s.sample_size.median && s.sample_size.median.median; }, kind: "length" },
       { label: "Max. sample size required", optional: true, value: function(s) { return s.sample_size && s.sample_size.max_sample_size; }, kind: "length" },
+      ...RESPONSE_METRICS,
       { label: "Analysis period", value: function(s) { return _.last(s.coverage.times); }, kind: "duration" },
       { label: "Points", value: function(s) { return s.points; }, kind: "count" }
     ]
@@ -198,8 +208,26 @@ function coverageRunMetrics(terms) {
 // value(summary), kind} (a share, duration, number, length in meters, or
 // count), and whether a row is `optional` (shown only if a run has a value).
 const RUN_METRICS = {
+  // (the best of the designs of a sweep, by each metric)
+  sweep: {
+    rows: [
+      { label: "Designs", value: function(s) { return s.designs.length; }, kind: "count" },
+      { label: "Largest region observed", value: function(s) { return bestDesign(s, "metrics.observed", _.max); }, kind: "share" },
+      { label: "Shortest mean revisit time", value: function(s) { return bestDesign(s, "metrics.revisit", _.min); }, kind: "duration" },
+      { label: "Shortest mean response time", optional: true, value: function(s) { return bestDesign(s, "metrics.response", _.min); }, kind: "duration" },
+      { label: "Lowest cost", optional: true, value: function(s) { return bestDesign(s, "size.cost.total", _.min); }, kind: "number" },
+      { label: "Points", value: function(s) { return s.points; }, kind: "count" }
+    ]
+  },
   coverage: coverageRunMetrics(COVERAGE_TERMS.coverage),
   coincidence: coverageRunMetrics(COVERAGE_TERMS.coincidence),
+  soundings: {
+    rows: [
+      { label: "Soundings each day", value: function(s) { return s.soundings.per_day; }, kind: "number" },
+      { label: "Soundings in the region", value: function(s) { return s.soundings.in_region; }, kind: "count" },
+      { label: "Radius of a sounding", value: function(s) { return s.soundings.radius; }, kind: "length" }
+    ].concat(coverageRunMetrics(COVERAGE_TERMS.soundings).rows)
+  },
   // (swaths over a region)
   swaths: {
     curveTerms: COVERAGE_TERMS.region,
@@ -221,12 +249,57 @@ const RUN_METRICS = {
       { label: "Mean latency", value: function(s) { return s.latency && s.latency.mean; }, kind: "duration" },
       { label: "Median latency", value: function(s) { return s.latency && s.latency.median; }, kind: "duration" },
       { label: "90th percentile latency", value: function(s) { return s.latency && s.latency.p90; }, kind: "duration" },
+      { label: "Ground stations", optional: true, value: function(s) { return s.stations && s.stations.length; }, kind: "count" },
       { label: "Contacts", value: function(s) { return s.contacts; }, kind: "count" },
+      { label: "Relays", optional: true, value: function(s) { return s.relays && s.relays.length; }, kind: "count" },
+      { label: "Downlinked through relays", optional: true, value: function(s) { return s.routes && s.routes.relayed; }, kind: "share" },
+      { label: "Downlinked through crosslinks", optional: true, value: function(s) { return s.routes && s.routes.crosslinked; }, kind: "share" },
+      { label: "Data delivered", optional: true, value: function(s) { return s.data_flow && s.data_flow.delivered; }, kind: "volume" },
+      { label: "Data lost", optional: true, value: function(s) { return s.data_flow && s.data_flow.lost; }, kind: "volume" },
       { label: "Mean contact duration", value: function(s) { return s.contact_duration; }, kind: "duration" },
+      ...RESPONSE_METRICS,
       { label: "Points", value: function(s) { return s.points; }, kind: "count" }
+    ]
+  },
+  matchups: {
+    rows: [
+      { label: "Sites matched", optional: true, value: function(s) { return s.sites ? s.matched_sites / s.sites : null; }, kind: "share" },
+      { label: "Matchups of each site in a day", optional: true, value: function(s) { return s.site_matchups_per_day; }, kind: "number" },
+      { label: "Mean time between matchups of a site", optional: true, value: function(s) { return s.site_interval && s.site_interval.mean; }, kind: "duration" },
+      { label: "Sites", optional: true, value: function(s) { return s.sites || null; }, kind: "count" },
+      { label: "Radars matched", optional: true, value: function(s) { return s.radars ? s.matched_radars / s.radars : null; }, kind: "share" },
+      { label: "Matchups of each radar in a day", optional: true, value: function(s) { return s.radar_matchups_per_day; }, kind: "number" },
+      { label: "Radar coverage observed in a matchup", optional: true, value: function(s) { return s.radar_share; }, kind: "share" },
+      { label: "Radars", optional: true, value: function(s) { return s.radars || null; }, kind: "count" },
+      { label: "Matchups with aircraft", optional: true, value: function(s) { return s.flights ? s.flight_matchups : null; }, kind: "count" },
+      { label: "Flight paths matched", optional: true, value: function(s) { return s.flight_share; }, kind: "share" },
+      { label: "Satellites", value: function(s) { return s.satellites.length; }, kind: "count" },
+      { label: "Analysis period", value: function(s) { return s.duration; }, kind: "duration" }
+    ]
+  },
+  tasking: {
+    rows: [
+      { label: "Requests imaged", value: function(s) { return s.completion; }, kind: "share" },
+      { label: "Priority imaged", value: function(s) { return s.priority_share; }, kind: "share" },
+      { label: "Requests", value: function(s) { return s.requests; }, kind: "count" },
+      { label: "Requests within reach", value: function(s) { return s.reachable; }, kind: "count" },
+      { label: "Images", value: function(s) { return s.imaged; }, kind: "count" },
+      { label: "Mean wait for an image", value: function(s) { return s.wait && s.wait.mean; }, kind: "duration" },
+      { label: "90th percentile wait for an image", value: function(s) { return s.wait && s.wait.p90; }, kind: "duration" },
+      { label: "Images delivered", optional: true, value: function(s) { return s.delivered; }, kind: "count" },
+      { label: "Mean wait for delivery", optional: true, value: function(s) { return s.response && s.response.mean; }, kind: "duration" },
+      { label: "Mean turn to a target", value: function(s) { return s.slew_time; }, kind: "duration" },
+      { label: "Satellites", value: function(s) { return s.satellites.length; }, kind: "count" },
+      { label: "Analysis period", value: function(s) { return s.duration; }, kind: "duration" }
     ]
   }
 };
+
+// Gets the best value (by `_.min` or `_.max`) of a metric of the designs of a
+// sweep, if any has one.
+function bestDesign(summary, path, best) {
+  return best(_.reject(_.map(summary.designs, path), _.isNil));
+}
 
 function formatMetric(value, kind, unit) {
   if (value === null || value === undefined) {
@@ -243,6 +316,9 @@ function formatMetric(value, kind, unit) {
   }
   if (kind == "length") {
     return formatKilometers(value);
+  }
+  if (kind == "volume") {
+    return formatVolume(value);
   }
   return Number(value).toLocaleString();
 }
@@ -289,6 +365,7 @@ function currentRun() {
     id: CURRENT_RUN,
     name: "Current results",
     summary: analysisResult.result.summary || null,
+    tatc_version: analysisResult.result.tatc_version || null,
     current: true
   };
 }
@@ -378,7 +455,7 @@ function groupHeader(label, icon, extras, collapsed, onToggle) {
     $("<i>").addClass(icon + " mr-2").attr("aria-hidden", "true"),
     $("<span>").text(label)
   ].concat(extras || []));
-  const cell = $("<td colspan='5'>");
+  const cell = $("<td colspan='6'>");
   if (onToggle) {
     cell.append($("<button type='button'>")
       .addClass("btn btn-link btn-sm runs-group-toggle")
@@ -413,6 +490,28 @@ function runNameCell(run) {
   );
 }
 
+// The version of TAT-C that gave the results of a run.
+function formatVersion(run) {
+  return run.tatc_version || "Not recorded";
+}
+
+function runVersionCell(run) {
+  return $("<td>").toggleClass("text-muted", !run.tatc_version).text(formatVersion(run));
+}
+
+// A note on runs whose results are not known to be of one version of TAT-C,
+// which may differ for that reason (or null).
+function versionNote(runs) {
+  const versions = _.uniq(_.map(runs, "tatc_version"));
+  if (versions.length < 2) {
+    return null;
+  }
+  return (_.every(versions)
+    ? "These runs used different versions of TAT-C"
+    : "The version of TAT-C of some of these runs was not recorded, so they may have used different versions") +
+    ", which can change results. Run them again to compare them with the same version.";
+}
+
 function runMetricCell(run, metrics) {
   return $("<td>").text(metrics && run.summary
     ? formatMetric(metrics.rows[0].value(run.summary), metrics.rows[0].kind)
@@ -433,6 +532,7 @@ function renderRuns() {
         $("<td>").addClass("runs-indent").append(compareCheckbox(current)),
         runNameCell(current),
         $("<td>").addClass("text-muted").text("Not saved"),
+        runVersionCell(current),
         runMetricCell(current, metrics),
         $("<td>").addClass("library-actions").append(
           actionButton("fas fa-save", "Save the current results", function() { saveRun($("#runs-error")); })
@@ -454,11 +554,15 @@ function renderRuns() {
       return;
     }
     if (group.runs.length == 0) {
-      list.append($("<tr>").append($("<td colspan='5'>").addClass("text-muted runs-indent")
+      list.append($("<tr>").append($("<td colspan='6'>").addClass("text-muted runs-indent")
         .text("No saved runs of this analysis under this design yet.")));
     }
     _.forEach(group.runs, function(run) {
       const actions = $("<td>").addClass("library-actions");
+      // (a sweep's summary has all of its results)
+      if (type == "sweep") {
+        actions.append(actionButton("fas fa-table", "Show the designs of " + run.name, function() { showRun(run); }));
+      }
       actions.append(
         actionButton("fas fa-pen", "Rename " + run.name, function() { renameRun(run); }),
         actionButton("fas fa-folder", "Save " + run.name + " under another design", function() { moveRun(run, actions); }),
@@ -469,6 +573,7 @@ function renderRuns() {
         $("<td>").addClass("runs-indent").append(compareCheckbox(run)),
         runNameCell(run),
         $("<td>").text(formatSavedTime(run.created)),
+        runVersionCell(run),
         runMetricCell(run, metrics),
         actions
       ));
@@ -535,6 +640,14 @@ function renderComparison() {
       _.map(values, function(value) { return $("<td>").text(formatMetric(value, row.kind, unit)); })
     ));
   });
+  body.append($("<tr>").append(
+    $("<td>").text("TAT-C version"),
+    _.map(runs, function(run) { return $("<td>").text(formatVersion(run)); })
+  ));
+  const note = versionNote(runs);
+  if (note) {
+    $("<div>").addClass("alert alert-warning small py-2").attr("id", "runs-versions").text(note).insertBefore(table);
+  }
   const curveTerms = metrics.curveTerms || COVERAGE_TERMS[type];
   if (curveTerms) {
     $("<div>").addClass("summary-charts").appendTo(root).append(comparisonChart(_.map(runs, function(run) {
@@ -581,6 +694,13 @@ function deleteRun(run) {
     return;
   }
   sendJson("DELETE", "/runs/" + run.id).done(loadRuns).fail(showRunsError);
+}
+
+// Shows the results of a saved run whose summary has all of them.
+function showRun(run) {
+  $("#runs-dialog").one("hidden.bs.modal", function() {
+    ANALYSES[run.analysis].showData({ type: run.analysis, result: { summary: run.summary } }, openRunsDialog);
+  }).modal("hide");
 }
 
 // Runs a saved run again: loads its design, and analyzes its request as

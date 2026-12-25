@@ -17,8 +17,8 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 # the version of the database schema (`PRAGMA user_version`): 2 saves runs
-# under designs
-SCHEMA_VERSION = 2
+# under designs, and 3 saves the version of TAT-C of runs
+SCHEMA_VERSION = 3
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS designs (
@@ -39,15 +39,17 @@ CREATE TABLE IF NOT EXISTS runs (
     design TEXT NOT NULL,
     summary TEXT,
     created TEXT NOT NULL,
-    design_id TEXT
+    design_id TEXT,
+    tatc_version TEXT
 );
 CREATE INDEX IF NOT EXISTS runs_by_user ON runs (user_id, created);
 """
 
-# migrations of databases of earlier versions of the schema (whose tables
-# `SCHEMA` does not change), by the version they migrate to
+# columns to add to the runs of databases of earlier versions of the schema
+# (whose tables `SCHEMA` does not change), by the version they migrate to
 MIGRATIONS = {
-    2: ["ALTER TABLE runs ADD COLUMN design_id TEXT"],
+    2: "design_id",
+    3: "tatc_version",
 }
 
 # indexes of columns that migrations may add
@@ -66,7 +68,7 @@ DESIGN_COLUMNS = (
 )
 
 # columns of runs without their inputs (`request` and `design`)
-RUN_COLUMNS = "id, name, analysis, design_id, created, summary"
+RUN_COLUMNS = "id, name, analysis, design_id, created, summary, tatc_version"
 
 # a field of an update left unchanged
 UNCHANGED = object()
@@ -79,7 +81,9 @@ def _now() -> str:
 def migrate(connection: sqlite3.Connection) -> None:
     """
     Creates the tables of a database, or migrates them from an earlier
-    version of the schema.
+    version of the schema. An earlier release of the server, if it opens a
+    database of a later version, sets it back to its own: so columns that the
+    database already has are not added again.
     """
     version = connection.execute("PRAGMA user_version").fetchone()[0]
     # a database without tables gets the latest schema
@@ -89,9 +93,12 @@ def migrate(connection: sqlite3.Connection) -> None:
     with connection:
         connection.executescript(SCHEMA)
         if not new:
+            columns = [row[1] for row in connection.execute("PRAGMA table_info(runs)")]
             for target in range(max(version, 1) + 1, SCHEMA_VERSION + 1):
-                for statement in MIGRATIONS.get(target, []):
-                    connection.execute(statement)
+                if MIGRATIONS[target] not in columns:
+                    connection.execute(
+                        f"ALTER TABLE runs ADD COLUMN {MIGRATIONS[target]} TEXT"
+                    )
         connection.executescript(INDEXES)
         connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
 
@@ -250,6 +257,7 @@ class Library:
             "design_id": row["design_id"],
             "created": row["created"],
             "summary": None if row["summary"] is None else json.loads(row["summary"]),
+            "tatc_version": row["tatc_version"],
         }
         if include_inputs:
             run["request"] = json.loads(row["request"])
@@ -298,14 +306,17 @@ class Library:
         design: dict,
         summary: Optional[dict],
         design_id: Optional[str] = None,
+        tatc_version: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
-        Saves a new run of a user, optionally under a design.
+        Saves a new run of a user, optionally under a design, and with the
+        version of TAT-C that gave its results.
         """
         run_id = str(uuid.uuid4())
         self._execute(
             "INSERT INTO runs (id, user_id, name, analysis, request, design, "
-            "summary, created, design_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "summary, created, design_id, tatc_version) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 run_id,
                 user_id,
@@ -316,6 +327,7 @@ class Library:
                 None if summary is None else json.dumps(summary),
                 _now(),
                 design_id,
+                tatc_version,
             ),
         )
         return self.get_run(user_id, run_id)
