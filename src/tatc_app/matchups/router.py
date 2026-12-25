@@ -8,6 +8,7 @@ import logging
 from datetime import timedelta
 from typing import List
 
+import numpy as np
 from fastapi import APIRouter, Depends, HTTPException
 
 from .. import limits
@@ -160,6 +161,28 @@ def enqueue_matchup_analysis(
     )
 
 
+def _cut_path(positions: List[float], first: float, last: float) -> List[float]:
+    """
+    Cuts the part of a path between two times.
+
+    Args:
+        positions (List[float]): The path (see `FlightPath`).
+        first (float): The time of the start of the part.
+        last (float): The time of its end.
+
+    Returns:
+        List[float]: The longitude, latitude, and altitude of each of its places,
+            with longitudes beyond 180 degrees if it crosses the antimeridian.
+    """
+    path = np.reshape(positions, (-1, 4))
+    times = path[:, 0]
+    within = times[(times > first) & (times < last)]
+    cut = np.concatenate([[first], within, [last]])
+    places = [np.unwrap(path[:, 1], period=360), path[:, 2], path[:, 3]]
+    part = np.column_stack([np.interp(cut, times, values) for values in places])
+    return part.round(5).ravel().tolist()
+
+
 def _flight_packets(
     index: int, flight: FlightPath, result: MatchupAnalysisResult
 ) -> List[dict]:
@@ -202,14 +225,8 @@ def _flight_packets(
         for k, (first, last) in enumerate(matchup.parts)
     ]
     for label, matchup, first, last in parts:
-        part = [
-            value
-            for i in range(0, len(positions), 4)
-            if first - 0.1 <= positions[i] <= last + 0.1
-            for value in positions[i + 1 : i + 4]
-        ]
         shown = max(matchup.start, epoch + timedelta(seconds=first))
-        if len(part) < 6 or shown >= end:
+        if shown >= end:
             continue
         packets.append(
             {
@@ -217,7 +234,9 @@ def _flight_packets(
                 "name": f"{flight.name} and {matchup.satellite} in common",
                 "availability": interval(shown, end),
                 "polyline": {
-                    "positions": {"cartographicDegrees": part},
+                    "positions": {
+                        "cartographicDegrees": _cut_path(positions, first, last)
+                    },
                     "width": 6,
                     "material": solid(result.colors[matchup.satellite], 200),
                 },

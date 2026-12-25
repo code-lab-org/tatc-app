@@ -3,17 +3,19 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from unittest import mock
 
+import geopandas as gpd
 import numpy as np
 import pandas as pd
 from pydantic import ValidationError
 from pyproj import Geod
-from shapely.geometry import Point, shape
+from shapely.geometry import Point, box, shape
 from tatc.analysis import collect_observations, collect_region_observations
 from tatc.catalog import get_system
 from tatc.schemas import (
     CircularOrbit,
     Instrument,
     LimbSounder,
+    PointedInstrument,
     RadarStation,
     Satellite,
     WalkerConstellation,
@@ -21,6 +23,7 @@ from tatc.schemas import (
 
 from tatc_app import limits
 from tatc_app.matchups.platforms import find_passed, resolve_platforms, sample_path
+from tatc_app.matchups.router import _cut_path
 from tatc_app.matchups.schemas import (
     Flight,
     MatchupAnalysisRequest,
@@ -29,7 +32,12 @@ from tatc_app.matchups.schemas import (
     Site,
     Waypoint,
 )
-from tatc_app.matchups.tasks import MATCHUP_COLUMNS, merge_instruments
+from tatc_app.matchups.tasks import (
+    MATCHUP_COLUMNS,
+    _match_passes,
+    compute_area,
+    merge_instruments,
+)
 
 from .base import TatcTestCase
 
@@ -200,6 +208,31 @@ class TestMergeInstruments(unittest.TestCase):
         self.assertEqual(merged["elevation"][0], 45)
         self.assertEqual(merged["share"][3], 0.5)
 
+    def test_share_of_several_instruments(self):
+        # of a square coverage at the equator: apart, overlapping, and on its own
+        coverage = box(0, 0, 10, 10)
+        rows = [
+            (0, "A", "x", 0, 100, box(0, 0, 3, 10)),
+            (0, "A", "y", 20, 60, box(7, 0, 10, 10)),
+            (1, "A", "x", 0, 100, box(0, 0, 6, 10)),
+            (1, "A", "y", 20, 60, box(4, 0, 8, 10)),
+            (2, "A", "x", 0, 100, box(0, 0, 5, 10)),
+        ]
+        frame = pd.DataFrame(
+            rows,
+            columns=["platform", "satellite", "instrument", "start", "end", "observed"],
+        )
+        area = compute_area(gpd.GeoSeries([coverage]))[0]
+        merged = merge_instruments(
+            frame.assign(
+                elevation=np.nan,
+                area=area,
+                share=compute_area(gpd.GeoSeries(frame["observed"])) / area,
+            )
+        )
+        self.assertEqual(list(merged.columns), MATCHUP_COLUMNS)
+        np.testing.assert_allclose(merged["share"], [0.6, 0.8, 0.5])
+
     def test_empty(self):
         merged = merge_instruments(pd.DataFrame(columns=MATCHUP_COLUMNS))
         self.assertEqual(list(merged.columns), MATCHUP_COLUMNS)
@@ -290,6 +323,51 @@ class TestMatchupAnalysis(TatcTestCase):
             cell.properties["share"], matchups["share"].mean(), places=3
         )
         self.assertEqual(cell.properties["matchups"], len(matchups))
+
+    def test_radar_and_instruments_side_by_side(self):
+        # instruments that view either side of the track, apart from each other
+        sides = [
+            PointedInstrument(
+                name=name,
+                field_of_regard=60,
+                cross_track_field_of_view=16,
+                along_track_field_of_view=5,
+                roll_angle=roll,
+            )
+            for name, roll in (("Left", -15), ("Right", 15))
+        ]
+        satellite = Satellite(
+            name="Sides", orbit=WALKER.orbit.model_copy(), instruments=sides
+        )
+        end = START + 72 * HOUR
+        result = self.analysis_result(
+            "/analyze/matchups",
+            matchup_request(satellites=[satellite], radars=[RADAR], end=end),
+            MatchupAnalysisResult,
+        ).timeline
+        coverage = RADAR.compute_footprint(3000)
+        observed = collect_region_observations(
+            [coverage], satellite, START, end, instrument_index=None
+        )
+        both = [
+            k for k, i in enumerate(result.instrument) if "," in result.instruments[i]
+        ]
+        self.assertGreater(len(both), 0)
+        gains = []
+        for k in both:
+            first, last = (
+                START + timedelta(seconds=time)
+                for time in (result.start[k], result.end[k])
+            )
+            swaths = observed.geometry[
+                (observed["start"] < last) & (observed["end"] > first)
+            ]
+            self.assertEqual(len(swaths), 2)
+            share = compute_area(gpd.GeoSeries([swaths.union_all()]))[0]
+            total = compute_area(gpd.GeoSeries([coverage]))[0]
+            self.assertAlmostEqual(result.share[k], share / total, places=3)
+            gains.append(result.share[k] - compute_area(swaths).max() / total)
+        self.assertGreater(max(gains), 0.05)
 
     def test_flights(self):
         # each sample of the path, on its own
@@ -411,21 +489,52 @@ class TestMatchupAnalysis(TatcTestCase):
                 (matchup.flight_end, ends[-1]),
             ):
                 self.assertAlmostEqual((time - START).total_seconds(), end, places=3)
-            # (each part extends halfway to the next samples)
+            # (even a part of one sample)
+            self.assertTrue(all(start < end for start, end in matchup.parts))
             flown = 300 * sum(end - start for start, end in matchup.parts)
-            step = path.length / 1000
-            self.assertLess(
-                abs(matchup.length - flown), 1.1 * step * len(matchup.parts)
-            )
-        # the animation shows only the parts in common
+            # (the lengths between samples cut the corners of turns)
+            self.assertAlmostEqual(matchup.length / flown, 1, delta=0.03)
+        # the animation shows each part in common, and no more
         shown = [
             packet["polyline"]["positions"]["cartographicDegrees"]
             for packet in self.get_json(f"/analyze/matchups/{self.task_id}/czml")
             if packet["id"].startswith("flight/0/matchup/")
         ]
         length = sum(GEOD.line_length(line[::3], line[1::3]) for line in shown)
-        self.assertGreater(len(shown), len(path.matchups))
-        self.assertLessEqual(length, sum(m.length for m in path.matchups) * 1.01)
+        self.assertEqual(len(shown), sum(len(m.parts) for m in path.matchups))
+        self.assertAlmostEqual(
+            length / sum(m.length for m in path.matchups), 1, delta=0.01
+        )
+
+    def test_part_of_one_sample(self):
+        path = pd.DataFrame(
+            {
+                "time": [0.0, 10, 20, 30, 40],
+                "longitude": [179.7, 179.8, 179.9, -179.9, -179.8],
+                "latitude": 0.0,
+                "altitude": 1000.0,
+                "length": [500.0, 1000, 1000, 1000, 500],
+            }
+        )
+        observations = pd.DataFrame(
+            {
+                "satellite": "A",
+                "instrument": "x",
+                "sample": [0, 2, 4],
+                "start": 100.0,
+                "end": 110.0,
+                "gap": 60.0,
+                "platform_alt": 45.0,
+            }
+        )
+        [matchup] = _match_passes(observations, path, START)
+        self.assertEqual(matchup["parts"], [[0, 5], [15, 25], [35, 40]])
+        positions = path[["time", "longitude", "latitude", "altitude"]].to_numpy()
+        # (across the antimeridian the short way)
+        part = _cut_path(positions.ravel().tolist(), 15, 25)
+        np.testing.assert_allclose(
+            part, [179.85, 0, 1000, 179.9, 0, 1000, 180, 0, 1000]
+        )
 
     def test_antimeridian(self):
         # coverage across the antimeridian is of two polygons

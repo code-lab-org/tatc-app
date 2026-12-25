@@ -69,13 +69,22 @@ def _join_names(names: pd.Series) -> str:
     return ", ".join(dict.fromkeys(names))
 
 
+def _get_shares(observed: np.ndarray, areas: pd.Series) -> pd.Series:
+    """
+    Gets the shares of areas of coverage that are observed.
+    """
+    return (observed / areas).astype(float).clip(0, 1).round(4)
+
+
 def merge_instruments(matchups: pd.DataFrame) -> pd.DataFrame:
     """
     Merges the observations of a place that instruments of a satellite make at
     once into one matchup.
 
     Args:
-        matchups (pandas.DataFrame): The observations (`MATCHUP_COLUMNS`).
+        matchups (pandas.DataFrame): The observations (`MATCHUP_COLUMNS`), and of
+            radars, also the geometry `observed` and the `area` of the coverage,
+            for the share that several instruments observe together.
 
     Returns:
         pandas.DataFrame: The matchups, sorted by platform, satellite, and start.
@@ -91,21 +100,27 @@ def merge_instruments(matchups: pd.DataFrame) -> pd.DataFrame:
     begins = ~(matchups["start"] <= latest)
     if begins.all():
         return matchups[MATCHUP_COLUMNS]
-    return (
-        matchups.groupby(begins.cumsum())
-        .agg(
-            {
-                "platform": "first",
-                "satellite": "first",
-                "instrument": _join_names,
-                "start": "min",
-                "end": "max",
-                "elevation": "max",
-                "share": "max",
-            }
-        )
-        .reset_index(drop=True)[MATCHUP_COLUMNS]
+    passes = matchups.groupby(begins.cumsum())
+    merged = passes.agg(
+        {
+            "platform": "first",
+            "satellite": "first",
+            "instrument": _join_names,
+            "start": "min",
+            "end": "max",
+            "elevation": "max",
+            "share": "max",
+        }
     )
+    if "observed" in matchups:
+        several = passes.filter(lambda group: len(group) > 1).groupby(begins.cumsum())
+        together = several["observed"].agg(
+            lambda swaths: shapely.union_all(list(swaths))
+        )
+        merged.loc[together.index, "share"] = _get_shares(
+            compute_area(gpd.GeoSeries(together)), several["area"].first()
+        )
+    return merged.reset_index(drop=True)[MATCHUP_COLUMNS]
 
 
 def _dump_matchups(matchups: pd.DataFrame) -> dict:
@@ -232,17 +247,16 @@ def collect_radar_matchups_task(
     )
     observed = pd.DataFrame(
         observations[["target_hash", "satellite", "instrument", "start", "end"]]
-    ).assign(observed=compute_area(observations.geometry))
+    ).assign(observed=observations.geometry.to_numpy())
     matched = observed.merge(places, on="target_hash")
     return _dump_matchups(
         matched.assign(
             start=_to_seconds(matched["start"], epoch),
             end=_to_seconds(matched["end"], epoch),
             elevation=np.nan,
-            share=(matched["observed"] / matched["area"])
-            .astype(float)
-            .clip(0, 1)
-            .round(4),
+            share=_get_shares(
+                compute_area(gpd.GeoSeries(matched["observed"])), matched["area"]
+            ),
         )
     )
 
@@ -264,6 +278,10 @@ def _match_passes(
         List[dict]: The matchups (see `FlightMatchup`), with their `samples`.
     """
     matchups = []
+    # each sample represents the path halfway to those next to it
+    times = path["time"].to_numpy(float)
+    middles = (times[:-1] + times[1:]) / 2
+    begins, ends = np.append(times[0], middles), np.append(middles, times[-1])
     for satellite, own in observations.groupby("satellite", sort=False):
         own = own.sort_values("start")
         # a pass begins if well after the end of every observation before
@@ -274,7 +292,7 @@ def _match_passes(
             closest = group.loc[group["gap"].idxmin()]
             # runs of neighboring samples
             runs = np.split(samples, np.flatnonzero(np.diff(samples) > 1) + 1)
-            parts = [path["time"].iloc[[run[0], run[-1]]].tolist() for run in runs]
+            parts = [[float(begins[run[0]]), float(ends[run[-1]])] for run in runs]
 
             def at(value: float) -> datetime:
                 return epoch + timedelta(seconds=float(value))
