@@ -19,6 +19,7 @@ from ..celery.utils import get_task_result
 from ..coincidence.schemas import CoincidenceAnalysisRequest
 from ..coverage.schemas import CoverageAnalysisRequest
 from ..latency.schemas import LatencyAnalysisRequest
+from ..matchups.schemas import MatchupAnalysisRequest, MatchupSummary
 from ..overflight.schemas import OverflightAnalysisRequest
 from ..soundings.schemas import SoundingAnalysisRequest, SoundingSummary
 from ..swaths.schemas import SwathAnalysisRequest
@@ -52,6 +53,7 @@ REQUEST_MODELS = {
     AnalysisType.soundings: SoundingAnalysisRequest,
     AnalysisType.sweep: SweepRequest,
     AnalysisType.tasking: TaskingAnalysisRequest,
+    AnalysisType.matchups: MatchupAnalysisRequest,
 }
 
 # the summary schema of each type of analysis with a summary
@@ -63,6 +65,7 @@ SUMMARY_MODELS = {
     AnalysisType.soundings: SoundingSummary,
     AnalysisType.sweep: SweepSummary,
     AnalysisType.tasking: TaskingSummary,
+    AnalysisType.matchups: MatchupSummary,
 }
 
 # the types of analysis whose results have a summary only for some requests

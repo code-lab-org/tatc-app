@@ -79,6 +79,15 @@ MAX_SOUNDING_OBSERVATIONS = int(
 MAX_TASKING_REQUESTS = int(_env_number("TATC_MAX_TASKING_REQUESTS", 1000))
 MAX_TASKING_LOAD = int(_env_number("TATC_MAX_TASKING_LOAD", 100_000))
 
+# maximum number of sites (such as surface stations) of a matchup analysis, and of
+# its load of weather radars: the radars times satellites times days, each of which
+# takes about 0.1 seconds
+MAX_MATCHUP_SITES = int(_env_number("TATC_MAX_MATCHUP_SITES", 2000))
+MAX_MATCHUP_RADAR_LOAD = int(_env_number("TATC_MAX_MATCHUP_RADAR_LOAD", 5000))
+
+# maximum number of flights of a matchup analysis
+MAX_MATCHUP_FLIGHTS = 50
+
 # maximum number of analyses each user may have running at once (0 for no limit)
 MAX_ACTIVE_ANALYSES = int(_env_number("TATC_MAX_ACTIVE_ANALYSES", 3))
 

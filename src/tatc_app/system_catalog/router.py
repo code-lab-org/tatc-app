@@ -26,6 +26,7 @@ from .networks import (
     list_ground_networks,
     list_relays,
 )
+from .surface import CatalogSurfaceNetwork, list_surface_networks
 from .systems import (
     CatalogBuildRequest,
     CatalogBuildResult,
@@ -101,6 +102,18 @@ async def list_catalog_networks() -> List[CatalogGroundNetwork]:
         List[CatalogGroundNetwork]: The networks.
     """
     return await asyncio.to_thread(list_ground_networks)
+
+
+@router.get("/surface-networks", response_model=List[CatalogSurfaceNetwork])
+async def list_catalog_surface_networks() -> List[CatalogSurfaceNetwork]:
+    """
+    Endpoint to list the networks of surface stations and weather radars of the
+    TAT-C system catalog, for matchup analyses.
+
+    Returns:
+        List[CatalogSurfaceNetwork]: The networks.
+    """
+    return await asyncio.to_thread(list_surface_networks)
 
 
 @router.get("/relays", response_model=List[CatalogRelay])

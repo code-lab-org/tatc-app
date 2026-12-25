@@ -216,7 +216,21 @@
               </div>
             </div>
 
-            <!-- Region (coverage, coincidence, latency, and swaths or tasking over a region) -->
+            <!-- Matchups: networks of the catalog (matchups.js) -->
+            <div class="analysis-panel" data-analysis="matchups">
+              <div class="form-group">
+                <label id="matchups-networks-label" class="mb-1">Networks</label>
+                <div class="form-control overflow-auto small" id="matchups-networks" role="group" aria-labelledby="matchups-networks-label"></div>
+              </div>
+              <div class="form-group" id="matchups-region-group">
+                <div class="form-check">
+                  <input type="checkbox" class="form-check-input" id="matchups-region-enabled">
+                  <label for="matchups-region-enabled" class="form-check-label">Only stations in a region</label>
+                </div>
+              </div>
+            </div>
+
+            <!-- Region (coverage, coincidence, latency, and swaths, tasking, or matchups over a region) -->
             <div class="form-group region-panel">
               <div class="row">
                 <label for="region-type" class="col-sm-3 col-form-label">Region</label>
@@ -421,8 +435,30 @@
               </div>
             </div>
 
-            <!-- Point access and tasking: target points -->
-            <div class="analysis-panel" data-analysis="access tasking">
+            <!-- Matchups: aircraft and radars (matchups.js) -->
+            <div class="analysis-panel" data-analysis="matchups">
+              <div class="form-group fill-list">
+                <label for="platforms">Aircraft and Other Radars</label>
+                <div class="input-group">
+                  <div class="list-group form-control p-0 overflow-auto" id="platforms"></div>
+                  <div class="input-group-append btn-group-vertical" role="group">
+                    <button type="button" class="btn btn-secondary btn-sm" id="aircraft-add" title="Add an aircraft"><i class="fas fa-plane"></i></button>
+                    <button type="button" class="btn btn-secondary btn-sm" id="radar-add" title="Add a weather radar"><i class="fas fa-satellite-dish"></i></button>
+                    <button type="button" class="btn btn-secondary btn-sm" id="platform-edit" title="Edit" disabled><i class="fas fa-edit"></i></button>
+                    <button type="button" class="btn btn-secondary btn-sm" id="platform-delete" title="Delete" disabled><i class="fas fa-minus"></i></button>
+                  </div>
+                </div>
+              </div>
+              <div class="form-group">
+                <div class="form-check">
+                  <input type="checkbox" class="form-check-input" id="matchups-targets-enabled">
+                  <label for="matchups-targets-enabled" class="form-check-label" title="Match the target points of the design, as sites of other measurements">Include target points</label>
+                </div>
+              </div>
+            </div>
+
+            <!-- Point access, tasking, and matchups: target points -->
+            <div class="analysis-panel" data-analysis="access tasking matchups">
               <div class="form-group fill-list" id="targets-panel">
                 <label for="targets">Target Points</label>
                 <div class="input-group">
@@ -434,6 +470,24 @@
                     <button type="button" class="btn btn-secondary btn-sm" id="target-edit" title="Edit" disabled><i class="fas fa-edit"></i></button>
                     <button type="button" class="btn btn-secondary btn-sm" id="target-delete" title="Delete" disabled><i class="fas fa-minus"></i></button>
                   </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Matchups: what counts as one (matchups.js) -->
+            <div class="analysis-panel" data-analysis="matchups">
+              <div class="form-group row" id="matchups-difference-group">
+                <label for="matchups-difference" class="col-sm-5 col-form-label" title="Most time between a satellite's observation of a place and an aircraft there">Time difference</label>
+                <div class="input-group col-sm-7">
+                  <input type="number" min="0" max="1440" value="60" step="any" class="form-control" id="matchups-difference">
+                  <div class="input-group-append"><span class="input-group-text">min</span></div>
+                </div>
+              </div>
+              <div class="form-group row" id="matchups-radar-group">
+                <label for="matchups-radar-height" class="col-sm-5 col-form-label" title="Height at which to evaluate the coverage of radars: their beams rise with distance, so they reach farther at greater heights">Radar height</label>
+                <div class="input-group col-sm-7">
+                  <input type="number" min="0" max="30" value="3" step="any" class="form-control" id="matchups-radar-height">
+                  <div class="input-group-append"><span class="input-group-text">km</span></div>
                 </div>
               </div>
             </div>
@@ -793,13 +847,14 @@
           <div id="tasking-legend-stations"><span class="tasking-key" style="background:#c9b8ff"></span>Ground station</div>
         </div>
 
-        <!-- Analysis results (coverage, coincidence, soundings, and latency, analysis.js) -->
+        <!-- Analysis results (coverage, coincidence, soundings, latency, and matchups, analysis.js) -->
         <div class="display-section" id="legend-section" style="display:none">
           <div class="display-section-title mb-1">Analysis Results</div>
           <select class="form-control form-control-sm legend-mode" id="coverage-mode" aria-label="Coverage results shown"></select>
           <select class="form-control form-control-sm legend-mode" id="coincidence-mode" aria-label="Coincidence results shown"></select>
           <select class="form-control form-control-sm legend-mode" id="soundings-mode" aria-label="Sounding results shown"></select>
           <select class="form-control form-control-sm legend-mode" id="latency-mode" aria-label="Latency results shown"></select>
+          <select class="form-control form-control-sm legend-mode" id="matchups-mode" aria-label="Matchups shown"></select>
           <div class="colorbar mt-2" id="legend-colorbar"></div>
           <div class="colorbar-labels"><span id="legend-min"></span><span id="legend-max"></span></div>
           <div class="form-check small mt-1" id="legend-soundings-control">
@@ -1299,6 +1354,24 @@
     </div>
   </div>
 
+  <!-- Aircraft or radar -->
+  <div class="modal fade" id="platform-dialog" tabindex="-1" role="dialog" aria-labelledby="platform-dialog-title">
+    <div class="modal-dialog" role="document">
+      <div class="modal-content dark-panel">
+        <div class="modal-header">
+          <h5 class="modal-title" id="platform-dialog-title">Edit Aircraft</h5>
+          <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+            <span aria-hidden="true">&times;</span>
+          </button>
+        </div>
+        <div class="modal-body" id="platform-dialog-fields"></div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-primary" data-dismiss="modal">OK</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Target point -->
   <div class="modal fade" id="target-dialog" tabindex="-1" role="dialog" aria-labelledby="target-dialog-title">
     <div class="modal-dialog" role="document">
@@ -1324,7 +1397,7 @@
               <div class="input-group-append"><span class="input-group-text">&deg;</span></div>
             </div>
           </div>
-          <div class="form-group row target-request">
+          <div class="form-group row target-named">
             <label for="target-name" class="col-sm-3 col-form-label">Name</label>
             <div class="input-group col-sm-9">
               <input type="text" placeholder="numbered" class="form-control" id="target-name">

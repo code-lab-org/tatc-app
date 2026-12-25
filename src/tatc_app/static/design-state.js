@@ -22,6 +22,10 @@ export const design = {
   // {latitude, longitude} and, for tasking, any {name, priority, onset, expires}
   // (hours after the start of the analysis)
   targets: [],
+  // {type: "aircraft", name, waypoints, start, ground_speed, altitude, swath_width}
+  // (start in hours after that of the analysis) or {type: "radar", name, latitude,
+  // longitude, ...} (see schemas.js), of matchup analyses
+  platforms: [],
   // {start, assumptions}: how to size its spacecraft (see sizing.js)
   sizing: {}
 };
@@ -138,6 +142,7 @@ export function exportDesign() {
     stations: design.stations,
     relays: design.relays,
     targets: design.targets,
+    platforms: design.platforms,
     sizing: design.sizing
   };
 }
@@ -183,7 +188,8 @@ export function importDesign(data) {
     design.targets = data.targets;
   }
   if (data && data.satellites) {
-    // (none in a design saved before there was sizing)
+    // (none in a design saved before there were platforms, or sizing)
+    design.platforms = _.isArray(data.platforms) ? data.platforms : [];
     design.sizing = _.isPlainObject(data.sizing) ? data.sizing : {};
   }
   selectedSatellite = design.satellites.length ? 0 : -1;
