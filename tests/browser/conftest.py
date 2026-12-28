@@ -11,6 +11,9 @@ Set `TATC_BROWSER_CHANNEL` to use an installed browser instead (for example,
 Each test process runs its own server (`serve.py`), with an empty database,
 so the tests may run in parallel (`pytest -n 4`), and each test opens the app
 in a new browser context. A test fails if the page logs a script error.
+
+Set `TATC_BROWSER_SHARD` to `i/n` (from `1/n` to `n/n`) to run only every nth
+test, from the ith, so that n machines share the tests.
 """
 
 import os
@@ -24,6 +27,7 @@ import pytest
 from .helpers import track_requests, wait_for_requests
 
 ENABLED = os.getenv("TATC_BROWSER_TESTS", "0") == "1"
+SHARD = os.getenv("TATC_BROWSER_SHARD") or "1/1"
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # Animation frames come every 500 ms rather than with the display (60 times a
@@ -40,17 +44,37 @@ SLOW_ANIMATION_FRAMES = """(() => {
 })();"""
 
 
-def pytest_collection_modifyitems(config, items):  # pylint: disable=unused-argument
+def _select_shard(tests: list, shard: str) -> list:
     """
-    Skips browser tests unless enabled.
+    Selects the tests of a shard `i/n`: every nth, from the ith. Neighboring
+    tests, which often take as long as each other, go to different shards.
     """
-    if ENABLED:
-        return
-    skip = pytest.mark.skip(reason="browser tests run with TATC_BROWSER_TESTS=1")
+    try:
+        index, count = (int(part) for part in shard.split("/"))
+    except ValueError:
+        index, count = 0, 0
+    if not 1 <= index <= count:
+        raise pytest.UsageError(
+            f"TATC_BROWSER_SHARD must be from 1/n to n/n (such as 1/4), not {shard}."
+        )
+    return tests[index - 1 :: count]
+
+
+def pytest_collection_modifyitems(config, items):
+    """
+    Skips browser tests unless enabled, and leaves out those of other shards.
+    """
     browser_dir = os.path.dirname(os.path.abspath(__file__))
-    for item in items:
-        if str(item.fspath).startswith(browser_dir):
+    tests = [item for item in items if str(item.fspath).startswith(browser_dir)]
+    if not ENABLED:
+        skip = pytest.mark.skip(reason="browser tests run with TATC_BROWSER_TESTS=1")
+        for item in tests:
             item.add_marker(skip)
+        return
+    others = set(tests) - set(_select_shard(tests, SHARD))
+    if others:
+        config.hook.pytest_deselected(items=[i for i in items if i in others])
+        items[:] = [item for item in items if item not in others]
 
 
 def _free_port() -> int:

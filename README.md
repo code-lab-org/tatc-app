@@ -483,7 +483,9 @@ To use an installed browser instead of Playwright's, set
 (`-n`) runs its own server, without sign in and with tasks run eagerly (see
 `tests/browser/serve.py`), and its own browser: 4 processes take about half
 the time of one with CPUs to spare, but time out on 4 CPUs or fewer (as in
-CI), where one process is as fast.
+CI), where one process is as fast. CI shares the tests among four machines
+instead: `TATC_BROWSER_SHARD=1/4` runs every fourth test from the first, up to
+`4/4`. To change the number of machines, edit `shard` in the workflow.
 
 The [Tests](https://github.com/code-lab-org/tatc-app/blob/main/.github/workflows/test.yml)
 workflow checks the code style and runs the tests (with their coverage in the
