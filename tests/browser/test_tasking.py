@@ -3,6 +3,8 @@ Browser tests of tasking: the requests of target points, and the schedule of
 their images.
 """
 
+import pytest
+
 from .helpers import (
     analysis_error,
     open_analysis_tab,
@@ -55,6 +57,7 @@ def add_list(page, text: str) -> None:
     page.click("#target-list-ok")
 
 
+@pytest.mark.no_globe
 def test_targets(page):
     set_up(page)
     assert "target point" in analysis_error(page)
@@ -97,6 +100,7 @@ def test_targets(page):
     assert not page.is_visible("#target-priority")
 
 
+@pytest.mark.no_globe
 def test_panels(page):
     set_up(page)
     assert page.is_visible("#targets")
@@ -165,6 +169,7 @@ def test_schedule(page):
     assert not page.is_visible("#tasking-legend")
 
 
+@pytest.mark.no_globe
 def test_run_again(page):
     set_up(page)
     add_list(page, "40, 10, 3, Milan\n41, 11")

@@ -17,6 +17,8 @@ from .helpers import (
     wait_for_requests,
 )
 
+pytestmark = pytest.mark.no_globe
+
 EPOCH = "2022-01-01T00:00:00Z"
 CIRCULAR = {
     "type": "circular",

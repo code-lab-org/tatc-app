@@ -4,6 +4,7 @@ module's handlers run at least once (the `page` fixture fails a test on any
 script error, such as a missing import).
 """
 
+import pytest
 import tatc
 
 import tatc_app
@@ -24,12 +25,14 @@ def open_dialog(page, opener: str, dialog: str) -> None:
     wait_for_dialog(page, dialog)
 
 
+@pytest.mark.no_globe
 def test_versions(page):
     page.wait_for_function("() => document.querySelector('#tatc-version').textContent")
     assert page.text_content("#app-version") == tatc_app.__version__
     assert page.text_content("#tatc-version") == tatc.__version__
 
 
+@pytest.mark.no_globe
 def test_satellite_editor_and_catalogs(page):
     page.click("#nav-design-tab")
     page.locator("#satellites .list-group-item").first.click()
@@ -56,6 +59,7 @@ def test_satellite_editor_and_catalogs(page):
     close_dialog(page, "#catalog-dialog")
 
 
+@pytest.mark.no_globe
 def test_copy_and_delete_satellite(page):
     page.click("#nav-design-tab")
     count = page.locator("#satellites .list-group-item").count()
@@ -92,6 +96,7 @@ def test_display_options(page):
     page.click("#display-collapse")
 
 
+@pytest.mark.no_globe
 def test_station_catalog(page):
     open_analysis_tab(page, "latency")
     names = "() => tatc.design.stations.map(s => s.name)"
@@ -130,6 +135,7 @@ def test_station_catalog(page):
     assert all(station["name"] in summary for station in added)
 
 
+@pytest.mark.no_globe
 def test_data_of_satellites_and_antennas(page):
     system = "() => tatc.design.satellites[0].system"
 
@@ -242,6 +248,7 @@ def test_relays_and_crosslinks(page):
     assert "no satellites have a crosslink" in summary
 
 
+@pytest.mark.no_globe
 def test_station_and_region_dialogs(page):
     open_analysis_tab(page, "latency")
     page.click("#station-add")

@@ -5,6 +5,8 @@ the inputs of a saved run when running it again.
 
 import json
 
+import pytest
+
 from .helpers import (
     add_sites_and_satellite,
     analysis_error,
@@ -14,6 +16,8 @@ from .helpers import (
     set_value,
     wait_for_requests,
 )
+
+pytestmark = pytest.mark.no_globe
 
 
 def test_invalid_inputs_show_their_errors_without_requests(page):

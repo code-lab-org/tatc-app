@@ -3,6 +3,8 @@ Browser tests of matchups: the networks of the catalog, and the aircraft and
 radars of the design, and when satellites match them.
 """
 
+import pytest
+
 from .helpers import (
     analysis_error,
     close_dialog,
@@ -60,6 +62,7 @@ def edit_platform(page, button: str, fields: dict) -> None:
     close_dialog(page, "#platform-dialog")
 
 
+@pytest.mark.no_globe
 def test_panels(page):
     set_up(page)
     assert "Check a network" in analysis_error(page)
@@ -83,6 +86,7 @@ def test_panels(page):
     assert page.is_visible("#region-generate")
 
 
+@pytest.mark.no_globe
 def test_platforms(page):
     set_up(page)
     edit_platform(
@@ -156,6 +160,7 @@ def test_results(page):
     page.wait_for_selector("#results-dialog", state="hidden")
 
 
+@pytest.mark.no_globe
 def test_run_again(page):
     set_up(page)
     set_checked(page, "#matchups-network-tao")

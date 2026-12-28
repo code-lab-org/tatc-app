@@ -5,6 +5,8 @@ instruments): their forms, and analyses of their soundings.
 
 import json
 
+import pytest
+
 from .helpers import (
     analysis_error,
     open_analysis_tab,
@@ -50,6 +52,7 @@ def set_design(page, *systems) -> None:
     wait_for_requests(page)
 
 
+@pytest.mark.no_globe
 def test_forms(page):
     set_design(page, ("Sat", [CAMERA]))
     if "active" not in (page.get_attribute("#nav-design-tab", "class") or ""):
@@ -109,6 +112,7 @@ def test_soundings(page):
     assert not page.is_visible("#legend-soundings")
 
 
+@pytest.mark.no_globe
 def test_sounders_have_no_coverage(page):
     set_design(page, ("Limb", [SCANNER]))
     open_analysis_tab(page, "coverage")

@@ -2,7 +2,11 @@
 Browser tests of requests: saved designs, and expired sessions.
 """
 
+import pytest
+
 from .helpers import close_dialog
+
+pytestmark = pytest.mark.no_globe
 
 
 def test_save_update_and_delete_design(page):

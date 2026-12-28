@@ -12,7 +12,8 @@ by `__version__` in `src/tatc_app/__init__.py`.
 ### Changed
 
 - Browser tests run on four machines in CI, each with a quarter of the tests
-  (`TATC_BROWSER_SHARD`, such as `1/4`).
+  (`TATC_BROWSER_SHARD`, such as `1/4`), and those marked `no_globe`, such as tests
+  of forms, do not draw the globe.
 
 ## [2.3.0] - 2026-12-28
 

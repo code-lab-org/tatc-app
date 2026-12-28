@@ -5,6 +5,8 @@ with the pointer and keys.
 
 import pytest
 
+pytestmark = pytest.mark.no_globe
+
 # a day sampled every 432 seconds: A observes the square root of the share
 # of the day elapsed, and B, over 18 hours, a share growing to 15/16
 CHARTS = """() => {
