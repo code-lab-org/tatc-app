@@ -9,6 +9,8 @@ by `__version__` in `src/tatc_app/__init__.py`.
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-28
+
 ### Added
 
 - Matchups (`/analyze/matchups`, and Surface, Radar, and Air Matchups on the
@@ -55,11 +57,10 @@ by `__version__` in `src/tatc_app/__init__.py`.
 - Design sweeps (`/analyze/sweep`, and Design Sweep on the Analysis tab): the
   coverage of a region, and any event response, of every combination of values of
   up to four parameters of a design (listed, or as a range such as `400:800:50`),
-  with the size of the spacecraft that vary
-  and, from the costs given, the cost of their development, production, launch,
-  and operations. The results compare the designs by two metrics, mark those that
-  no other beats, and set the design to one chosen. A saved sweep keeps all of its
-  designs.
+  with the size of the spacecraft that vary and, from the costs given, the cost of
+  their development, production, launch, and operations. The results compare the
+  designs by two metrics, mark those that no other beats, and set the design to one
+  chosen. A saved sweep keeps all of its designs.
   - A sweep counts as one running analysis, of up to `TATC_MAX_SWEEP_DESIGNS`
     designs (200 by default) and `TATC_MAX_SWEEP_POINTS` points over all designs
     (100,000 by default). Update the server and workers together.
@@ -134,6 +135,9 @@ by `__version__` in `src/tatc_app/__init__.py`.
   the mean, median, 90th percentile, and longest response, the share of events
   answered, and, with a deadline, the share answered within it, for each point
   and over the region.
+- `GITHUB_ORGS`: the GitHub organizations whose members can sign in with GitHub
+  (anyone with a GitHub account, if not set). Sign in with GitHub is offered only
+  if `GITHUB_CLIENT_ID` is set.
 - The documentation is built on pull requests and published to GitHub Pages
   on each push to `main`.
 
@@ -376,7 +380,8 @@ by `__version__` in `src/tatc_app/__init__.py`.
 
 - Web application extracted from TAT-C into its own package.
 
-[Unreleased]: https://github.com/code-lab-org/tatc-app/compare/v2.2.1...HEAD
+[Unreleased]: https://github.com/code-lab-org/tatc-app/compare/v2.3.0...HEAD
+[2.3.0]: https://github.com/code-lab-org/tatc-app/compare/v2.2.1...v2.3.0
 [2.2.1]: https://github.com/code-lab-org/tatc-app/compare/v2.2.0...v2.2.1
 [2.2.0]: https://github.com/code-lab-org/tatc-app/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/code-lab-org/tatc-app/compare/ae1ad0e...v2.1.0
