@@ -366,7 +366,7 @@ export const INSTRUMENT_SPECS = {
     label: "Conical scan",
     fields: [
       _.assign({ key: "cone_angle", label: "Cone angle", type: "number", min: 0, max: 90, default: 45 }, ANGLE),
-      _.assign({ key: "along_track_field_of_view", label: "Along-track FOV", type: "number", min: 0, max: 180, default: 1 }, ANGLE),
+      _.assign({ key: "along_track_field_of_view", label: "Along-track FOV", type: "number", min: 0, max: 180, default: 1, help: "Width of the scanned arc on the ground along track, at an instant. Ground track swaths have no gaps even if it is narrow" }, ANGLE),
       _.assign({ key: "scan_center_azimuth", label: "Scan center", type: "number", min: -180, max: 180, default: 0, group: "scan" }, ANGLE),
       _.assign({ key: "scan_half_width", label: "Scan half-width", type: "number", min: 0, max: 180, default: 180, group: "scan" }, ANGLE),
       _.assign({ key: "field_of_regard", label: "Field of regard", type: "number", min: 0, max: 360, optional: true, help: "Blank for the default" }, ANGLE),

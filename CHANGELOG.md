@@ -148,6 +148,9 @@ by `__version__` in `src/tatc_app/__init__.py`.
   ground track swaths have no gaps. Their along-track field of view, of 1 degree
   by default, left most of the swath out. Instruments of saved designs do not
   change: check Swept along track for them to have no gaps.
+- Ground track swaths of conical instruments have no gaps between time steps,
+  also those of saved designs: the arc that they scan sweeps over the whole of
+  each step, rather than only the width of their along-track field of view.
 - Require TAT-C 3.12 (>= 3.12.0, < 3.13). Update workers with the server.
   Some results change, so runs saved before differ from new ones:
   - The points of Fibonacci lattices, and of the last row and column of

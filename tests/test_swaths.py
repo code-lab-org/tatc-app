@@ -1,16 +1,49 @@
 from datetime import datetime, timedelta, timezone
 
-from shapely.geometry import shape
+import pandas as pd
+import shapely
+from shapely.geometry import box, shape
+from tatc.analysis import collect_footprints
 from tatc.schemas import (
+    Attitude,
     CircularOrbit,
+    ConicalInstrument,
     Instrument,
     PointedInstrument,
+    Satellite,
     WalkerConstellation,
 )
 
+from tatc_app.swaths.footprints import collect_step_footprints
 from tatc_app.swaths.schemas import SwathAnalysisRequest, SwathAnalysisResult
 
 from .base import TatcTestCase
+
+PLATFORM = ["satellite", "instrument"]
+CONICAL = ConicalInstrument(
+    name="Conical", cone_angle=45, along_track_field_of_view=1, scan_half_width=70
+)
+
+
+def merge(footprints) -> shapely.Geometry:
+    """
+    Merges the valid footprints.
+    """
+    return shapely.union_all(
+        shapely.force_2d(footprints[footprints.valid_obs].geometry.to_numpy())
+    )
+
+
+def sample_times(start: datetime, step: float, duration: float) -> pd.DatetimeIndex:
+    """
+    Gets the middle of each time step (seconds) of a duration (seconds).
+    """
+    return pd.DatetimeIndex(
+        [
+            start + timedelta(seconds=step * (i + 0.5))
+            for i in range(int(duration / step))
+        ]
+    )
 
 
 class AnalyzeSwathsTestCase(TatcTestCase):
@@ -72,6 +105,103 @@ class AnalyzeSwathsTestCase(TatcTestCase):
             self.assertLess(instant.area, 0.1 * swept.area)
             # one strip (in parts only if split at the antimeridian)
             self.assertLessEqual(len(getattr(swept, "geoms", [swept])), 2)
+
+    def test_conical_footprints_cover_steps(self):
+        # as those of the library do, if sampled so often that they overlap
+        orbit = CircularOrbit(mean_altitude=500e3, inclination=60, epoch=self.start)
+        aft = CONICAL.model_copy(
+            update={"scan_center_azimuth": 120, "scan_half_width": 40}
+        )
+        attitude = Attitude(roll_angle=15, pitch_angle=5)
+        region = box(-180, 10, 180, 30)
+        for options, mask in (
+            ({"instruments": [CONICAL]}, None),
+            ({"instruments": [aft]}, None),
+            ({"instruments": [CONICAL], "attitude": attitude}, None),
+            ({"instruments": [CONICAL]}, region),
+        ):
+            satellite = Satellite(name="S", orbit=orbit, **options)
+            expected = merge(
+                collect_footprints(
+                    [satellite], list(sample_times(self.start, 1, 1200)), mask=mask
+                )
+            )
+            self.assertGreater(expected.area, 0)
+            for step in (10, 60, 600):
+                times = sample_times(self.start, step, 1200)
+                with self.subTest(options=options, mask=mask, step=step):
+                    footprints = collect_step_footprints(
+                        [satellite], times, timedelta(seconds=step), None, mask
+                    )
+                    # (one for each time that observes the region)
+                    self.assertFalse(footprints.time.duplicated().any())
+                    self.assertTrue(footprints.time.isin(times).all())
+                    if mask is None:
+                        self.assertEqual(len(footprints), len(times))
+                    difference = expected.symmetric_difference(merge(footprints))
+                    self.assertLess(difference.area, 0.01 * expected.area)
+
+    def test_footprints_of_mixed_instruments(self):
+        pointed, simple = self.constellation.instruments
+        orbit = self.constellation.orbit
+        members = [
+            Satellite(name="A", orbit=orbit, instruments=[pointed, CONICAL]),
+            Satellite(name="B", orbit=orbit, instruments=[CONICAL, simple]),
+        ]
+        times = sample_times(self.start, 60, 300)
+
+        def names(index):
+            footprints = collect_step_footprints(
+                members, times, timedelta(seconds=60), index
+            )
+            self.assertTrue(footprints.time.is_monotonic_increasing)
+            self.assertEqual(
+                len(footprints), len(times) * len(footprints.groupby(PLATFORM))
+            )
+            return sorted(footprints.groupby(PLATFORM).groups)
+
+        self.assertEqual(names(0), [("A", "Imager"), ("B", "Conical")])
+        self.assertEqual(names(1), [("A", "Conical"), ("B", "Wide")])
+        self.assertEqual(
+            names(None),
+            [("A", "Conical"), ("A", "Imager"), ("B", "Conical"), ("B", "Wide")],
+        )
+
+    def test_analyze_conical_swaths(self):
+        # over a region, with the swaths that satellites observe in common
+        constellation = self.constellation.model_copy(
+            update={"instruments": [CONICAL], "number_planes": 1}
+        )
+        region = box(-180, -30, 180, 30)
+        result = self.analysis_result(
+            "/analyze/swaths",
+            SwathAnalysisRequest(
+                satellites=[constellation],
+                start=self.start,
+                end=self.end,
+                step=timedelta(seconds=60),
+                segment=timedelta(minutes=30),
+                region={
+                    "type": "Polygon",
+                    "coordinates": [list(region.exterior.coords)],
+                },
+                coincidence={"max_time_difference": timedelta(hours=2)},
+            ),
+            SwathAnalysisResult,
+        )
+        members = constellation.generate_members()
+        observed = merge(
+            collect_footprints(
+                members,
+                list(sample_times(self.start, 1.5, 3 * 3600)),
+                mask=region,
+            )
+        )
+        # (a share of the area, near that in degrees at low latitudes)
+        share = observed.area / region.area
+        self.assertGreater(share, 0.1)
+        self.assertAlmostEqual(result.summary.covered, share, delta=0.05 * share)
+        self.assertGreater(result.summary.coincidence.pairs, 0)
 
     def test_analyze_swaths(self):
         result = self.analysis_result(

@@ -258,10 +258,11 @@ Ground Track Swaths
 A swath analysis samples the footprints of instruments every ``step``,
 dissolved into segments that accumulate over the animation (``display``, by
 default every ``step`` over the analysis period): swath segments are given
-only over it. The footprint of a pointed instrument with ``is_swept`` covers
-its whole step. Those of other pointed and conical instruments are views at an
-instant, which leave gaps in their swaths, and in the area observed, if their
-along-track field of view is narrower than the ground covered in a ``step``.
+only over it. The footprints of conical instruments, and of pointed
+instruments with ``is_swept``, cover their whole step. Those of other pointed
+instruments are views at an instant, which leave gaps in their swaths, and in
+the area observed, if their along-track field of view is narrower than the
+ground covered in a ``step``.
 
 With a ``region``, footprints are clipped to it and sampled over the whole
 analysis period, to summarize the share of its area observed over time

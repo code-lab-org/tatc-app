@@ -23,7 +23,6 @@ import numpy as np
 import pandas as pd
 from shapely.geometry import MultiPolygon, Polygon, mapping, shape
 from tatc.analysis import (
-    collect_footprints,
     collect_region_observations,
     find_coincident_ground_track,
 )
@@ -44,6 +43,7 @@ from ..utils.serialization import (
     to_response_json,
 )
 from ..worker import app
+from .footprints import collect_step_footprints
 from .schemas import RegionObservation, SwathAnalysisResult
 from .summary import curve_seconds, seconds_since, summarize_region
 
@@ -148,17 +148,7 @@ def analyze_window(  # pylint: disable=too-many-arguments,too-many-locals
             `differences` of the window.
     """
     own_times = times[times < window_end]
-    footprints = collect_footprints(
-        members,
-        list(times),
-        instrument_index=instrument_index,
-        mask=region,
-        time_step=step,
-    )
-    if not footprints.empty:
-        footprints = footprints[
-            footprints.valid_obs & ~footprints.geometry.is_empty
-        ].reset_index(drop=True)
+    footprints = collect_step_footprints(members, times, step, instrument_index, region)
     own = (
         footprints[footprints.time.isin(own_times)]
         if not footprints.empty
