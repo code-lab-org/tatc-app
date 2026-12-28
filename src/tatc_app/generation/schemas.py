@@ -66,6 +66,16 @@ def mask_spec(mask: Optional[Mask]) -> Optional[Union[dict, str]]:
     return str(mask)
 
 
+class Country(CamelModel):
+    """
+    A country available as a region.
+    """
+
+    code: str = Field(..., description="ISO 3166-1 alpha-3 code: the mask to request.")
+    name: str = Field(..., description="Name.")
+    area: float = Field(..., description="Area (square meters).")
+
+
 class RegionOutlineRequest(CamelModel):
     """
     Request for the outline of a region, to display it.

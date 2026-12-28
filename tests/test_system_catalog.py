@@ -1,8 +1,11 @@
 from pydantic import TypeAdapter
-from tatc.schemas import Satellite
+from tatc.analysis import is_data_flow_modeled
+from tatc.catalog import get_system
+from tatc.schemas import GroundStation, Relay, Satellite
 
 from tatc_app.celestrak.catalog import CelestrakCatalog, get_catalog
 from tatc_app.satellites import SpaceSystemInput
+from tatc_app.system_catalog.networks import GROUP_NAMES
 from tatc_app.system_catalog.systems import list_satellite_systems
 
 from .base import TatcTestCase
@@ -46,6 +49,76 @@ class SystemCatalogTestCase(TatcTestCase):
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()
 
+    def test_list_relays(self):
+        response = self.client.get("/catalog/relays")
+        self.assertEqual(response.status_code, 200, response.text)
+        (tdrs,) = response.json()
+        self.assertEqual(tdrs["id"], "tdrs")
+        self.assertEqual(tdrs["relay"]["name"], "TDRS")
+        # those in service, at their longitudes, with their antennas
+        relay = Relay.model_validate(tdrs["relay"])
+        self.assertEqual(relay.communications.antennas, 2)
+        self.assertEqual(
+            [receiver.band for receiver in relay.communications.receivers],
+            ["S", "Ku", "Ka"],
+        )
+        expected = get_system("tdrs").build_relay()
+        self.assertEqual(
+            [(s.name, s.orbit.longitude) for s in relay.satellites],
+            [(s.name, s.orbit.longitude) for s in expected.satellites],
+        )
+        self.assertTrue(relay.satellites)
+
+    def test_list_networks(self):
+        response = self.client.get("/catalog/networks")
+        self.assertEqual(response.status_code, 200, response.text)
+        networks = {network["id"]: network for network in response.json()}
+        self.assertEqual(
+            set(networks),
+            {
+                "commercial_ground_stations",
+                "near_earth_network",
+                "noaa_ground_stations",
+            },
+        )
+        for network in networks.values():
+            stations = {station["id"]: station for station in network["stations"]}
+            groups = {group["id"]: group for group in network["groups"]}
+            self.assertIn(network["default_group"], groups)
+            self.assertEqual(len({s["name"] for s in stations.values()}), len(stations))
+            for group in groups.values():
+                self.assertIn(group["id"], GROUP_NAMES)
+                self.assertTrue(group["stations"])
+                self.assertLessEqual(set(group["stations"]), set(stations))
+            # the stations are those that TAT-C builds
+            default = groups[network["default_group"]]
+            for expected in get_system(network["id"]).build():
+                station = GroundStation(
+                    min_elevation_angle=default["min_elevation_angle"],
+                    **{
+                        key: stations[expected.name][key]
+                        for key in (
+                            "name",
+                            "latitude",
+                            "longitude",
+                            "elevation",
+                            "communications",
+                        )
+                    },
+                )
+                self.assertEqual(station.communications, expected.communications)
+                self.assertEqual(station.latitude, expected.latitude)
+                self.assertEqual(station.longitude, expected.longitude)
+                self.assertAlmostEqual(station.elevation, expected.elevation, 1)
+                self.assertEqual(
+                    station.min_elevation_angle, expected.min_elevation_angle
+                )
+        # a group that uses one contact per orbit is not modeled
+        self.assertNotIn(
+            "suomi_npp_playback",
+            [group["id"] for group in networks["noaa_ground_stations"]["groups"]],
+        )
+
     def test_list_systems(self):
         response = self.client.get("/catalog/systems")
         self.assertEqual(response.status_code, 200, response.text)
@@ -76,6 +149,13 @@ class SystemCatalogTestCase(TatcTestCase):
             system = adapter.validate_python(satellite)
             self.assertEqual(system.orbit.get_catalog_number(), norad_id)
             self.assertEqual([i.name for i in system.instruments], ["OLI"])
+            self.assertEqual(system.get_payload_resources().data_rate, 265e6)
+        # with what sizes the flow of its data, if cataloged (not of Landsat 9)
+        landsat_8, landsat_9 = map(adapter.validate_python, result["satellites"])
+        self.assertTrue(is_data_flow_modeled(landsat_8))
+        self.assertEqual(landsat_8.resources.storage, 3.1e12)
+        self.assertEqual(landsat_8.communications.transmitters[0].band, "X")
+        self.assertFalse(is_data_flow_modeled(landsat_9))
         self.assertEqual(self.download.calls, 1)
         self.assertEqual(self.download_object.calls, [])
 
@@ -126,6 +206,23 @@ class SystemCatalogTestCase(TatcTestCase):
         satellite = adapter.validate_python(result["satellites"][0])
         self.assertEqual([i.name for i in satellite.instruments], ["Default"])
         self.assertFalse(any("cataloged instrument" in w for w in result["warnings"]))
+
+    def test_build_sounders(self):
+        for system_id, instrument in (
+            ("cosmic_2", "TGRS"),
+            ("cygnss", "DDMI"),
+            ("timed", "SABER"),
+        ):
+            with self.subTest(system=system_id):
+                result = self.build(system_id)
+                for satellite in result["satellites"]:
+                    system = adapter.validate_python(satellite)
+                    self.assertEqual([i.name for i in system.instruments], [instrument])
+        # with instruments that view targets
+        satellite = adapter.validate_python(self.build("metop")["satellites"][0])
+        names = [i.name for i in satellite.instruments]
+        self.assertIn("GRAS", names)
+        self.assertIn("AVHRR", names)
 
     def test_build_without_gp_elements(self):
         result = self.build("trmm", members=["trmm"])
@@ -227,9 +324,12 @@ class InstrumentCatalogTestCase(TatcTestCase):
         swath = next(c for c in modis["configurations"] if c["id"] == "swath")
         self.assertEqual((swath["grade"], swath["instruments"]), ("timing", 1))
         self.assertTrue(entries["oci"]["configurations"][0]["tilt_schedule"])
-        # sounders are analyzed with other methods
-        for sounder in ("mls", "saber", "gras", "tgrs"):
-            self.assertNotIn(sounder, entries)
+        for sounder, kind in (
+            ("mls", "limb"),
+            ("tgrs", "occultation"),
+            ("ddmi", "reflectometry"),
+        ):
+            self.assertEqual(entries[sounder]["instrument_class"], kind)
 
     def test_add_every_configuration(self):
         entries = self.client.get("/catalog/instruments").json()
@@ -244,6 +344,17 @@ class InstrumentCatalogTestCase(TatcTestCase):
                         len(result["system"]["instruments"]),
                         configuration["instruments"],
                     )
+
+    def test_add_sounder(self):
+        # a sounder does not change how the other instruments point
+        system = self.add("modis", replace=True)["system"]
+        self.assertIsNotNone(system["attitude"])
+        result = self.add("tgrs", system=system)
+        self.assertEqual(result["system"]["attitude"], system["attitude"])
+        self.assertFalse(result["attitude_changed"])
+        self.assertEqual(
+            [i["name"] for i in result["system"]["instruments"]], ["MODIS", "TGRS"]
+        )
 
     def test_replace(self):
         result = self.add("modis", replace=True)
@@ -335,7 +446,7 @@ class InstrumentCatalogTestCase(TatcTestCase):
         )
 
     def test_add_unknown_instrument(self):
-        for entry_id in ("unknown", "mls"):
+        for entry_id in ("unknown", "cosmic_2"):
             with self.subTest(entry_id=entry_id):
                 response = self.client.post(
                     f"/catalog/instruments/{entry_id}/add", json={"system": SATELLITE}

@@ -4,20 +4,30 @@ constellations).
 
 The accepted platform types mirror the space objects of the `tatc` library
 (`tatc.schemas.AllSpaceObjects`): `Satellite`, `WalkerConstellation`,
-`TrainConstellation`, `MOGConstellation`, and `SOCConstellation`, each of
-which accepts every orbit type of `tatc.schemas.AllOrbits` (including two
-line elements, `{"type": "tle", "tle": [line1, line2]}`), instrument type of
-`tatc.schemas.AllInstruments`, and attitude, subject to the library's own
-validation. A request without a `type` is treated as a `Satellite`.
+`TrainConstellation`, `CommonGroundTrackConstellation`, `MOGConstellation`,
+and `SOCConstellation`. Each accepts every orbit type of
+`tatc.schemas.AllOrbits` (including two line elements, `{"type": "tle",
+"tle": [line1, line2]}`), except the last two, whose orbits are circular, and
+every instrument type of `tatc.schemas.AllInstruments`, and attitude, subject to
+the library's own validation. A request without a `type` is treated as a
+`Satellite`.
+
+Sounders (limb sounders, and radio occultation and GNSS reflectometry receivers)
+have no view of targets: analyses of views skip them, and those of soundings
+(`tatc_app.soundings`) skip other instruments.
 
 @author: Paul T. Grogan <paul.grogan@asu.edu>
 """
 
-from typing import Annotated, Any, Iterable, List, Union
+from typing import Annotated, Any, Iterable, List, Optional, Union
 
 from pydantic import Discriminator, Tag
 from tatc.schemas import (
+    CommonGroundTrackConstellation,
+    LimbSounder,
     MOGConstellation,
+    OccultationReceiver,
+    ReflectometryReceiver,
     Satellite,
     SOCConstellation,
     TrainConstellation,
@@ -38,15 +48,62 @@ SpaceSystem = Union[
     Satellite,
     WalkerConstellation,
     TrainConstellation,
+    CommonGroundTrackConstellation,
     MOGConstellation,
     SOCConstellation,
 ]
+
+# instruments whose soundings TAT-C analyzes with other methods: the analyses
+# of the views of instruments skip them, or raise errors if given one
+SOUNDERS = (LimbSounder, OccultationReceiver, ReflectometryReceiver)
+
+
+def is_sounder(instrument: Any) -> bool:
+    """
+    Checks whether an instrument is a sounder, which has no view of targets.
+    """
+    return isinstance(instrument, SOUNDERS)
+
+
+def validate_views(systems: Iterable[SpaceSystem], index: Optional[int] = None) -> None:
+    """
+    Validates that each satellite or constellation has an instrument with a view
+    of targets to analyze (rather than only sounders).
+
+    Args:
+        systems (Iterable[SpaceSystem]): The satellites and constellations.
+        index (Optional[int]): The (valid) index of the instrument to analyze, or
+            `None` for all.
+
+    Raises:
+        ValueError: If any instrument to analyze of a system is a sounder, or all
+            are if analyzing every instrument.
+    """
+    names = [
+        system.name
+        for system in systems
+        if system.instruments
+        and all(
+            is_sounder(instrument)
+            for instrument in (
+                system.instruments if index is None else [system.instruments[index]]
+            )
+        )
+    ]
+    if names:
+        raise ValueError(
+            "This analysis needs instruments that view targets, not sounders "
+            "(limb, occultation, or reflectometry instruments), whose soundings "
+            f"have their own analysis. Only sounders on: {', '.join(names)}."
+        )
+
 
 SpaceSystemInput = Annotated[
     Union[
         Annotated[Satellite, Tag("satellite")],
         Annotated[WalkerConstellation, Tag("walker")],
         Annotated[TrainConstellation, Tag("train")],
+        Annotated[CommonGroundTrackConstellation, Tag("common_ground_track")],
         Annotated[MOGConstellation, Tag("mog")],
         Annotated[SOCConstellation, Tag("soc")],
     ],

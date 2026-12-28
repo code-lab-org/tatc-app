@@ -6,6 +6,7 @@
 // preview.
 
 import { design, instrumentColor, onDesignChange, onValidationChange, requestInstrumentColors } from "./design-state.js";
+import { isSounder } from "./schemas.js";
 
 // filtered (unchecked) items by key (see `filterKey`), kept across changes
 // to the design
@@ -40,7 +41,8 @@ export function setFilterWithoutFootprint(keys) {
 }
 
 // Lists the satellites and constellations of the design: [{name, color,
-// instruments: [{name, color}], members: [name] or null if not validated}].
+// instruments: [{name, color, sounder}], members: [name] or null if not
+// validated}].
 function getFilterSystems() {
   return _.map(design.satellites, function(item) {
     const instruments = item.system.instruments || [];
@@ -50,7 +52,8 @@ function getFilterSystems() {
       instruments: _.map(instruments, function(instrument, i) {
         return {
           name: instrument.name,
-          color: instrumentColor(item, i)
+          color: instrumentColor(item, i),
+          sounder: isSounder(instrument)
         };
       }),
       members: item.validation.status == "valid" ? _.map(item.validation.members, "name") : null
@@ -95,7 +98,8 @@ function renderLayerFilter() {
     _.forEach(system.instruments, function(instrument, i) {
       const key = filterKey("ins", system.name, i);
       const swatch = $("<span>").addClass("filter-swatch");
-      if (filterNoFootprint[key]) {
+      // (the color of a sounder is that of its soundings)
+      if (filterNoFootprint[key] && !instrument.sounder) {
         swatch.addClass("filter-swatch-none");
       } else {
         swatch.css("background-color", instrument.color);
@@ -104,7 +108,7 @@ function renderLayerFilter() {
         key,
         instrument.name || "Instrument " + i,
         swatch,
-        "Instrument " + i + (filterNoFootprint[key] ? " (no footprint)" : "")
+        "Instrument " + i + (instrument.sounder ? " (sounder, without a footprint)" : filterNoFootprint[key] ? " (no footprint)" : "")
       ));
     });
     if (system.members && system.members.length > 1) {
@@ -130,24 +134,34 @@ function renderLayerFilter() {
 }
 
 // Gets the inputs of an analysis, less unchecked items: {satellites, colors,
-// instrumentColors, excludeMembers}. A satellite or constellation is left
-// out if unchecked, or if all of its instruments or members are unchecked.
+// instrumentColors, excludeMembers, skipped}. A satellite or constellation is
+// left out if unchecked, or if all of its instruments or members are unchecked.
+// An analysis of soundings (`sounders`) takes only sounders, and others skip
+// them: satellites and constellations left without an instrument to analyze are
+// left out, and their names are in `skipped`.
 // Instruments keep their colors (default colors derive from their index
 // among all instruments).
-export function getFilteredInputs() {
-  const inputs = { satellites: [], colors: [], instrumentColors: [], excludeMembers: [] };
+export function getFilteredInputs(sounders) {
+  const inputs = { satellites: [], colors: [], instrumentColors: [], excludeMembers: [], skipped: [] };
   _.forEach(design.satellites, function(item) {
     const system = item.system;
     if (!isFilterChecked(filterKey("sys", system.name))) {
       return;
     }
     const instruments = system.instruments || [];
-    const kept = _.filter(_.range(instruments.length), function(i) {
+    let kept = _.filter(_.range(instruments.length), function(i) {
       return isFilterChecked(filterKey("ins", system.name, i));
     });
     if (instruments.length > 0 && kept.length == 0) {
       return;
     }
+    const analyzed = _.filter(kept, function(i) { return isSounder(instruments[i]) == Boolean(sounders); });
+    if (analyzed.length == 0 && (sounders || instruments.length > 0)) {
+      inputs.skipped.push(system.name);
+      return;
+    }
+    // (the server skips the sounders of satellites that also have views)
+    kept = sounders ? analyzed : kept;
     const members = item.validation.status == "valid" ? _.map(item.validation.members, "name") : [];
     const excluded = members.length > 1 ? _.filter(members, function(member) {
       return !isFilterChecked(filterKey("sat", system.name, member));

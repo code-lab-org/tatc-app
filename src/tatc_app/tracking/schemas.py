@@ -16,7 +16,12 @@ from tatc.schemas import Satellite
 from .. import limits
 from ..analysis.schemas import MAX_DISPLAY_STEPS
 from ..generation.schemas import TimeGenerator
-from ..satellites import SpaceSystemInput, expand_members, validate_instrument_index
+from ..satellites import (
+    SpaceSystemInput,
+    expand_members,
+    validate_instrument_index,
+    validate_views,
+)
 from ..utils.schemas import CamelModel
 
 
@@ -120,3 +125,11 @@ class GroundTrackAnalysisRequest(OrbitTrackAnalysisRequest):
         description="Elevation (meters) above datum in the WGS 84 coordinate "
         "system, or `null` for the mean elevation of the footprint.",
     )
+
+    @model_validator(mode="after")
+    def validate_footprints(self) -> "GroundTrackAnalysisRequest":
+        """
+        Validates an instrument to analyze has a view, whose footprint to give.
+        """
+        validate_views([self.satellite], self.instrument_index)
+        return self

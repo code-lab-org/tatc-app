@@ -16,10 +16,12 @@ from typing import Dict, List, NamedTuple, Optional
 
 import geopandas as gpd
 import pandas as pd
+from tatc import __version__ as tatc_version
 from tatc.analysis import collect_ground_track, collect_orbit_track
 from tatc.schemas import Instrument, Satellite
 
 from ..generation.schemas import TimeGenerator
+from ..satellites import is_sounder
 from ..worker import app
 from .colors import assign_colors
 from .schemas import get_display_times
@@ -91,8 +93,8 @@ def compute_member_track(
     satellite: Satellite, times: pd.DatetimeIndex, epoch: datetime
 ) -> MemberTrack:
     """
-    Computes the orbit track (and instrument footprints) of a member
-    satellite to animate results.
+    Computes the orbit track (and instrument footprints, which sounders do not
+    have) of a member satellite to animate results.
 
     Args:
         satellite (tatc.schemas.Satellite): The satellite.
@@ -113,7 +115,11 @@ def compute_member_track(
                 if has_circular_footprint(
                     satellite.instruments[index], orbit_tracks[index]
                 )
-                else collect_ground_track(satellite, times, index)
+                else (
+                    orbit_tracks[index].iloc[:0]
+                    if is_sounder(satellite.instruments[index])
+                    else collect_ground_track(satellite, times, index)
+                )
             )
             for index in indices
         ],
@@ -151,13 +157,14 @@ def collect_member_track_task(
 class Animation(NamedTuple):
     """
     The orbit tracks (and colors) of member satellites that animate the
-    results of an analysis.
+    results of an analysis, and the version of TAT-C that gives them.
     """
 
     epoch: datetime
     tracks: OrbitTracks
     members: List[str]
     colors: Dict[str, str]
+    tatc_version: str
 
 
 def combine_animation(
@@ -173,7 +180,8 @@ def combine_animation(
         colors (Optional[Dict[str, str]]): Requested colors by member name.
 
     Returns:
-        Animation: The epoch, orbit tracks, member names, and colors.
+        Animation: The epoch, orbit tracks, member names, and colors, and the
+            version of TAT-C of this worker.
     """
     epoch = datetime.fromisoformat(start)
     tracks = OrbitTracks.model_validate(
@@ -183,7 +191,9 @@ def combine_animation(
         }
     )
     members = [track.name for track in tracks.tracks]
-    return Animation(epoch, tracks, members, assign_colors(members, colors))
+    return Animation(
+        epoch, tracks, members, assign_colors(members, colors), tatc_version
+    )
 
 
 def get_cell_targets(

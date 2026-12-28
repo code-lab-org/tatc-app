@@ -30,6 +30,10 @@ class AnalysisType(str, Enum):
     swaths = "swaths"
     latency = "latency"
     access = "access"
+    soundings = "soundings"
+    sweep = "sweep"
+    tasking = "tasking"
+    matchups = "matchups"
 
 
 def check_size(*values: Any) -> None:
@@ -104,7 +108,7 @@ class RunInput(CamelModel):
         ...,
         description="Identifier of the completed analysis task, whose results "
         "summarize the run (for coverage, coincidence, and latency analyses, "
-        "and swath analyses over a region).",
+        "swath analyses over a region, and design sweeps).",
     )
     request: Dict[str, Any] = Field(..., description="The analysis request.")
     design: Dict[str, Any] = Field(..., description="The design (as exported).")
@@ -156,8 +160,13 @@ class RunInfo(BaseModel):
     summary: Optional[Dict[str, Any]] = Field(
         None,
         description="Summary of the results (`CoverageSummary`, "
-        "`LatencySummary`, or `RegionSummary`), or null for analyses without "
-        "one.",
+        "`LatencySummary`, `RegionSummary`, or `SweepSummary`), or null for "
+        "analyses without one.",
+    )
+    tatc_version: Optional[str] = Field(
+        None,
+        description="Version of the TAT-C library that gave the results, or "
+        "null if not recorded (as for runs saved before it was).",
     )
 
 

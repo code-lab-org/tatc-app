@@ -75,9 +75,12 @@ html, body { height: 100%; margin: 0; overflow: hidden; }
 .analysis-panel { display: none; }
 .analysis-panel.shown, .fill-list { display: contents; }
 .fill-list > :last-child { margin-bottom: 1rem; }
-/* minimum heights fit the buttons beside lists (three, or four for satellites) */
+/* minimum heights fit the buttons beside lists (three, or four for satellites and
+   ground stations, and five for target points) */
 .fill-list > .input-group { flex: 0 1 auto; min-height: 5.85rem; flex-wrap: nowrap; }
-#nav-design .fill-list > .input-group { min-height: 7.75rem; }
+#nav-design .fill-list > .input-group, .analysis-panel[data-analysis~="tasking"] .fill-list > .input-group, .analysis-panel[data-analysis="matchups"] .fill-list > .input-group { min-height: 7.75rem; }
+#targets-panel > .input-group { min-height: 9.65rem; }
+#matchups-networks { height: 10rem; }
 .fill-list .list-group.form-control { overflow-y: auto; }
 /* The display panel is as tall as its content, up to the space above the
    timeline: then the list of satellites and instruments scrolls. */
@@ -113,6 +116,7 @@ html, body { height: 100%; margin: 0; overflow: hidden; }
 .list-group.form-control { height: auto; min-height: 2.5em; }
 #catalog-instruments { max-height: 7em; }
 #catalog-members { max-height: 9em; }
+#station-catalog-stations { max-height: 14em; }
 /* the instrument color beside its default checkbox (satellite dialog) */
 .instrument-color { flex: none; width: 4.5rem; }
 #results-dialog .modal-body { max-height: 40em; }
@@ -142,19 +146,22 @@ input:invalid { background-color: #fcc; }
 .dark-panel .text-secondary:hover { color: #fff !important; }
 .dark-panel .btn-link:not(.text-secondary) { color: #6cb2ff; }
 .dark-panel .form-control,
+.dark-panel .custom-select,
 .dark-panel .input-group-text {
   color: #f8f9fa; background-color: rgba(255, 255, 255, 0.08);
   border-color: rgba(255, 255, 255, 0.2);
 }
 .dark-panel .input-group-text { color: #ced4da; background-color: rgba(255, 255, 255, 0.14); }
-.dark-panel .form-control:focus {
+.dark-panel .form-control:focus,
+.dark-panel .custom-select:focus {
   color: #fff; background-color: rgba(255, 255, 255, 0.12); border-color: #4da3ff;
 }
 .dark-panel .form-control:disabled,
+.dark-panel .custom-select:disabled,
 .dark-panel .form-control[readonly] {
   color: #adb5bd; background-color: rgba(255, 255, 255, 0.03);
 }
-.dark-panel option { color: #f8f9fa; background-color: #343a40; }
+.dark-panel option, .dark-panel optgroup { color: #f8f9fa; background-color: #343a40; }
 /* options of list boxes are on the select's background (not a menu's) */
 .dark-panel select[size] option { background-color: transparent; }
 .dark-panel select[size] option:checked { background-color: rgba(0, 123, 255, 0.6); }
@@ -168,6 +175,7 @@ input:invalid { background-color: #fcc; }
 .dark-panel .btn-outline-secondary { color: #ced4da; border-color: rgba(255, 255, 255, 0.3); }
 .dark-panel .btn-outline-secondary:hover { color: #fff; background-color: rgba(255, 255, 255, 0.14); }
 .dark-panel .btn-secondary:disabled { color: #adb5bd; background-color: #495057; border-color: #495057; }
+.dark-panel .alert-warning { color: #ffeeba; background-color: rgba(255, 193, 7, 0.15); border-color: rgba(255, 193, 7, 0.4); }
 .dark-panel .alert-danger { color: #f8d7da; background-color: rgba(220, 53, 69, 0.25); border-color: rgba(220, 53, 69, 0.5); }
 .dark-panel .progress { background-color: rgba(255, 255, 255, 0.15); }
 .dark-panel .invalid-feedback, .dark-panel .text-danger { color: #f1838e !important; }
@@ -191,7 +199,7 @@ input:invalid { background-color: #fcc; }
 .dark-panel .modal-header, .dark-panel .modal-footer { border-color: rgba(255, 255, 255, 0.12); }
 .dark-panel .close { color: #e9ecef; text-shadow: none; opacity: 0.6; }
 .dark-panel .close:hover { color: #fff; }
-/* selects with Bootstrap's arrow (DataTables' page length), in a light color */
+/* the arrow of Bootstrap's custom selects, in a light color */
 .dark-panel .custom-select {
   background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' width='4' height='5' viewBox='0 0 4 5'%3e%3cpath fill='%23ced4da' d='M2 0L0 2h4zm0 5L0 3h4z'/%3e%3c/svg%3e");
 }
@@ -240,6 +248,22 @@ input:invalid { background-color: #fcc; }
 .summary-area { fill: var(--summary-series); fill-opacity: 0.1; stroke: none; }
 .summary-bar { fill: var(--summary-series); }
 .summary-bar.hover { fill: #6aa6ee; }
+/* designs of a sweep: the front in the series color, the others in gray */
+.summary-front { fill: none; stroke: var(--summary-series); stroke-width: 2; stroke-linejoin: round; stroke-opacity: 0.6; }
+.summary-dot { stroke: var(--summary-surface); stroke-width: 1.5; }
+.summary-dot-front { fill: var(--summary-series); }
+.summary-dot-other { fill: #868e96; }
+.summary-dot-broken { fill: var(--summary-surface); stroke: #868e96; }
+/* the schedules of satellites (tasking) */
+.summary-schedule { flex-basis: 100%; max-width: none; }
+.summary-schedule .summary-data table { max-width: 32rem; }
+.summary-schedule .summary-data[open] { max-height: 16em; overflow-y: auto; }
+.summary-opportunity { fill: #868e96; fill-opacity: 0.55; }
+.summary-image { fill: var(--summary-series); }
+.summary-dot-ring { fill: none; stroke: var(--summary-text); stroke-width: 1.5; pointer-events: none; }
+.sweep-axes { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-bottom: 8px; font-size: 80%; }
+.sweep-axes select { width: auto; }
+.sweep-parameter { margin-bottom: 8px; }
 .summary-crosshair { stroke: var(--summary-text-secondary); stroke-width: 1; pointer-events: none; }
 .summary-marker { fill: var(--summary-series); stroke: var(--summary-surface); stroke-width: 2; pointer-events: none; }
 .summary-tooltip {
@@ -251,6 +275,9 @@ input:invalid { background-color: #fcc; }
 .summary-tooltip-label { color: var(--summary-text-secondary); }
 .summary-data summary { font-size: 75%; color: var(--summary-text-secondary); cursor: pointer; }
 .summary-data table { max-width: 24rem; }
+/* the contacts of each ground station (summary.js) */
+.summary-stations { max-height: 18em; overflow-y: auto; margin-bottom: 8px; }
+.tasking-key { display: inline-block; width: 9px; height: 9px; border: 1px solid #000; border-radius: 50%; margin-right: 6px; }
 /* the legend of comparison charts, and line keys of series (summary.js) */
 .summary-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 4px 0; font-size: 80%; color: var(--summary-text); }
 .summary-legend-item { display: inline-flex; align-items: center; gap: 6px; }

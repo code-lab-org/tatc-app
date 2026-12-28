@@ -103,6 +103,7 @@ def satellite_packets(
     colors: Optional[Dict[str, str]] = None,
     path: bool = True,
     footprint: bool = True,
+    prefix: str = "sat",
 ) -> List[dict]:
     """
     Builds packets for satellites moving along their orbit tracks, with an
@@ -116,6 +117,7 @@ def satellite_packets(
         colors (Optional[Dict[str, str]]): The color of each satellite.
         path (bool): `True`, to draw a path trailing one orbital period.
         footprint (bool): `True`, to draw the field of regard footprints.
+        prefix (str): The identifier prefix (`relay` for relay satellites).
 
     Returns:
         List[dict]: The CZML packets.
@@ -130,7 +132,7 @@ def satellite_packets(
         start = tracks.epoch + timedelta(seconds=track.positions[0])
         end = tracks.epoch + timedelta(seconds=track.positions[-4])
         packet = {
-            "id": f"sat/{track.name}",
+            "id": f"{prefix}/{track.name}",
             "name": track.name,
             "availability": interval(start, end),
             "position": {

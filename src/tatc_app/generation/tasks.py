@@ -14,7 +14,6 @@ from tatc.generation.points import (
     generate_points_fibonacci_lattice,
     generate_points_uniform_spacing,
 )
-from tatc.utils.geometry import get_planar_bounds
 from tatc.utils.surface import compute_number_samples
 
 from .. import limits
@@ -22,6 +21,9 @@ from ..utils.serialization import to_geojson
 from ..worker import app
 from .masks import resolve_mask
 from .schemas import PointGeneratorMethod
+
+# bounds (degrees) of a grid without a mask
+GLOBAL_BOUNDS = (-180, -90, 180, 90)
 
 # point generation functions by method
 POINT_GENERATORS = {
@@ -37,8 +39,11 @@ def count_uniform_candidates(
 ) -> int:
     """
     Counts the candidate points (or cells) of an equally spaced grid, before
-    clipping them to a mask: the grid over the bounds of the mask (as
-    `tatc.generation._grid.generate_indices_uniform_spacing` generates it).
+    clipping them to a mask: the cells of the global grid that overlap the
+    bounds of the mask, as `tatc.generation` generates cells (and at least as
+    many as the points it generates, at the centers of cells). The last column
+    and row of the global grid end at 180 degrees longitude and 90 degrees
+    latitude, however wide. The mask may extend beyond 180 degrees longitude.
 
     Args:
         distance (float): The characteristic distance (meters) between points.
@@ -49,17 +54,27 @@ def count_uniform_candidates(
         int: The number of candidates.
     """
     theta = np.degrees(distance / EARTH_MEAN_RADIUS)
-    min_longitude, min_latitude, max_longitude, max_latitude = get_planar_bounds(mask)
+    west, south, east, north = GLOBAL_BOUNDS if mask is None else mask.bounds
 
-    def count(minimum: float, maximum: float, offset: float) -> int:
-        return max(
-            0,
-            int(np.round((maximum + offset) / theta))
-            - int(np.round((minimum + offset) / theta)),
+    def count(minimum: float, maximum: float, span: float) -> int:
+        # the bounds from the start of the grid, within it
+        minimum, maximum = max(minimum, 0), min(maximum, span)
+        if minimum >= maximum:
+            return 0
+        size = max(1, int(np.round(span / theta)))
+        first = min(int(minimum / theta), size - 1)
+        last = min(int(np.ceil(maximum / theta)), size)
+        return max(last - first, 1)
+
+    # (the columns at each whole turn of the Earth that overlaps the bounds)
+    longitudes = (
+        1
+        if strips == "lat"
+        else sum(
+            count(west + 180 + turn, east + 180 + turn, 360) for turn in (-360, 0, 360)
         )
-
-    longitudes = 1 if strips == "lat" else count(min_longitude, max_longitude, 180)
-    latitudes = 1 if strips == "lon" else count(min_latitude, max_latitude, 90)
+    )
+    latitudes = 1 if strips == "lon" else count(south + 90, north + 90, 180)
     return longitudes * latitudes
 
 
@@ -80,7 +95,7 @@ def count_candidates(
         int: The number of candidates.
     """
     if method == PointGeneratorMethod.fibonacci_lattice:
-        # a Fibonacci lattice covers the globe before clipping
+        # (the whole lattice, though only its latitudes in the mask are generated)
         return compute_number_samples(distance)
     return count_uniform_candidates(distance, mask)
 

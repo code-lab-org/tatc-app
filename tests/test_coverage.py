@@ -1,8 +1,10 @@
+import json
 from datetime import datetime, timedelta, timezone
 
 import msgpack
 import numpy as np
 import pandas as pd
+from shapely.geometry import box
 from tatc.analysis import (
     aggregate_observations,
     collect_observations,
@@ -16,11 +18,15 @@ from tatc.generation import (
 )
 from tatc.schemas import (
     GeneralPerturbationsOrbit,
+    GeosynchronousOrbit,
     Instrument,
     Point,
+    Satellite,
+    TwoLineElements,
     WalkerConstellation,
 )
 
+from tatc_app.analysis.schemas import EventResponseOptions
 from tatc_app.coverage.schemas import (
     CoverageAnalysisRequest,
     CoverageAnalysisResult,
@@ -107,6 +113,7 @@ class CoverageAnalysisTestCase(TatcTestCase):
         self.assertNotIn("relative_error", result.points.features[0].properties)
         self.assertNotIn("relative_error", result.cells.features[0].properties)
         self.assertIsNone(result.summary.sufficiency)
+        self.assertIsNone(result.summary.event_response)
         # tracks for each member, colored by constellation
         self.assertEqual(len(result.tracks.tracks), len(members))
         self.assertTrue(all(c == "#ff0000" for c in result.colors.values()))
@@ -116,6 +123,46 @@ class CoverageAnalysisTestCase(TatcTestCase):
         self.assertEqual(
             {p["id"] for p in czml[1:]},
             {f"sat/{m.name}" for m in members} | {f"fp/{m.name}/0" for m in members},
+        )
+
+    def test_analyze_coverage_across_antimeridian(self):
+        satellite = Satellite(
+            name="Sat",
+            orbit=TwoLineElements(tle=TLE),
+            instruments=[Instrument(name="I", field_of_regard=120)],
+        )
+        start = datetime(2022, 6, 21, tzinfo=timezone.utc)
+
+        def analyze(mask):
+            polygon = {"type": "Polygon", "coordinates": [list(mask.exterior.coords)]}
+            result = self.analysis_result(
+                "/analyze/coverage",
+                CoverageAnalysisRequest(
+                    satellites=[satellite],
+                    start=start,
+                    end=start + timedelta(days=1),
+                    points=PointGenerator(distance=500e3, mask=polygon),
+                    cells=CellGenerator(distance=500e3, mask=polygon),
+                ),
+                CoverageAnalysisResult,
+            )
+            # every point is in a cell
+            indices = {i for cell in result.cell_targets.values() for i in cell}
+            self.assertEqual(indices, set(range(len(result.points.features))))
+            return {
+                (
+                    round((f.geometry.coordinates[0] + 180) % 360, 6),
+                    round(f.geometry.coordinates[1], 6),
+                ): f.properties["samples"]
+                for f in result.points.features
+            }
+
+        samples = analyze(box(170, -10, 190, 10))
+        self.assertGreater(sum(samples.values()), 0)
+        # as on each side of the antimeridian
+        self.assertEqual(
+            samples,
+            analyze(box(170, -10, 180, 10)) | analyze(box(-180, -10, -170, 10)),
         )
 
     def test_result_as_stored(self):
@@ -245,6 +292,81 @@ class CoverageAnalysisTestCase(TatcTestCase):
             )
             self.assertEqual(response.status_code, 422, sufficiency)
 
+    def test_analyze_coverage_event_response(self):
+        result = self.analysis_result(
+            "/analyze/coverage",
+            CoverageAnalysisRequest(
+                satellites=[self.satellite],
+                start=self.start,
+                end=self.end,
+                points=PointGenerator(method="equally_spaced", distance=5000e3),
+                cells=CellGenerator(method="equally_spaced", distance=5000e3),
+                event_response=EventResponseOptions(deadline=timedelta(hours=3)),
+            ),
+            CoverageAnalysisResult,
+        )
+        for feature in result.points.features + result.cells.features:
+            for column in (
+                "responded",
+                "response",
+                "max_response",
+                "within_deadline",
+            ):
+                self.assertIn(column, feature.properties)
+        for feature in result.points.features:
+            p = feature.properties
+            self.assertEqual(p["samples"] > 0, p["responded"] > 0)
+            self.assertLessEqual(p["within_deadline"], p["responded"] + 1e-9)
+            if p["samples"] > 0:
+                self.assertLessEqual(p["response_p50"], p["response_p90"])
+                self.assertLessEqual(p["response_p90"], p["max_response"])
+        summary = result.summary.event_response
+        self.assertEqual(summary.deadline, 3 * 3600)
+        self.assertGreater(summary.within_deadline, 0)
+        self.assertLessEqual(summary.within_deadline, summary.responded)
+        self.assertLessEqual(summary.responded, result.summary.observed)
+
+    def test_analyze_coverage_geostationary_event_response(self):
+        # events in constant view are answered at once
+        result = self.analysis_result(
+            "/analyze/coverage",
+            CoverageAnalysisRequest(
+                satellites=[
+                    Satellite(
+                        name="Geo",
+                        orbit=GeosynchronousOrbit(longitude=-75, epoch=self.start),
+                        instruments=[Instrument(name="Test", field_of_regard=17)],
+                    )
+                ],
+                start=self.start,
+                end=self.end,
+                points=[Point(id=0, latitude=20, longitude=-80)],
+                cells=CellGenerator(method="equally_spaced", distance=5000e3),
+                event_response=EventResponseOptions(),
+            ),
+            CoverageAnalysisResult,
+        )
+        p = result.points.features[0].properties
+        self.assertAlmostEqual(p["responded"], 1)
+        self.assertAlmostEqual(p["max_response"], 0)
+        self.assertNotIn("within_deadline", p)
+        self.assertIsNone(result.summary.event_response.within_deadline)
+
+    def test_analyze_coverage_invalid_deadline(self):
+        for deadline in (0, -60, "soon"):
+            response = self.client.post(
+                "/analyze/coverage",
+                json={
+                    "satellites": [self.satellite.model_dump(mode="json")],
+                    "start": "2022-06-01T00:00:00Z",
+                    "end": "2022-06-02T00:00:00Z",
+                    "points": {"method": "equally_spaced", "distance": 5000e3},
+                    "cells": {"method": "equally_spaced", "distance": 5000e3},
+                    "eventResponse": {"deadline": deadline},
+                },
+            )
+            self.assertEqual(response.status_code, 422, deadline)
+
     def test_analyze_coverage_points_list(self):
         points = [
             Point(id=0, latitude=0, longitude=0),
@@ -271,3 +393,61 @@ class CoverageAnalysisTestCase(TatcTestCase):
         self.assertEqual(len(result.points.features), 2)
         self.assertEqual(len(result.cells.features), 1)
         self.assertEqual(list(result.cell_targets.values()), [[0]])
+
+    def test_analyze_coverage_attitude(self):
+        # the attitude of the satellite rotates the views of its pointed
+        # instruments, not the field of regard of a simple one
+        pointed = {
+            "type": "pointed",
+            "name": "P",
+            "cross_track_field_of_view": 20,
+            "along_track_field_of_view": 5,
+        }
+        simple = {"type": "instrument", "name": "S", "field_of_regard": 60}
+        attitudes = {
+            "none": None,
+            "roll": {"type": "attitude", "roll_angle": 20},
+            "target": {
+                "type": "target",
+                "targets": [{"latitude": 30, "longitude": -110}],
+                "max_off_nadir_angle": 60,
+            },
+            "glint": {"type": "glint"},
+        }
+
+        def analyze(instrument, attitude):
+            request = {
+                "satellites": [
+                    {
+                        "name": "Sat",
+                        "orbit": {
+                            "type": "circular",
+                            "mean_altitude": 500e3,
+                            "inclination": 60,
+                            # (over the day side)
+                            "right_ascension_ascending_node": 280,
+                            "epoch": "2022-01-01T00:00:00Z",
+                        },
+                        "instruments": [instrument],
+                        "attitude": attitude,
+                    }
+                ],
+                "start": "2022-01-01T00:00:00Z",
+                "end": "2022-01-01T12:00:00Z",
+                # (among them the target)
+                "points": [
+                    {"latitude": latitude, "longitude": longitude}
+                    for latitude in range(-50, 60, 10)
+                    for longitude in range(-180, 180, 10)
+                ],
+                "cells": [],
+            }
+            result = self.analysis_result("/analyze/coverage", json.dumps(request))
+            self.get_json(f"/analyze/coverage/{self.task_id}/czml")
+            features = result["points"]["features"]
+            return [f["properties"]["samples"] for f in features]
+
+        views = {name: analyze(pointed, a) for name, a in attitudes.items()}
+        for name in ("roll", "target", "glint"):
+            self.assertNotEqual(views[name], views["none"], name)
+        self.assertEqual(analyze(simple, attitudes["roll"]), analyze(simple, None))

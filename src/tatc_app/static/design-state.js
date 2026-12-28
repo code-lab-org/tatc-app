@@ -1,5 +1,5 @@
-// Design state: satellites and constellations (and the ground stations and
-// target points of analyses), with their validation, the list of satellites,
+// Design state: satellites and constellations (and the ground stations, data
+// relays, and target points of analyses), with their validation, the list of satellites,
 // and persistence, import, and export of designs. The satellite dialog
 // (satellite-dialog.js) edits satellites.
 
@@ -17,8 +17,17 @@ export const design = {
   satellites: [],
   // {name, latitude, longitude, min_elevation_angle, min_access_time}
   stations: [],
-  // {latitude, longitude}
-  targets: []
+  // {name, satellites, min_grazing_altitude, max_range, min_access_time}
+  relays: [],
+  // {latitude, longitude} and, for tasking, any {name, priority, onset, expires}
+  // (hours after the start of the analysis)
+  targets: [],
+  // {type: "aircraft", name, waypoints, start, ground_speed, altitude, swath_width}
+  // (start in hours after that of the analysis) or {type: "radar", name, latitude,
+  // longitude, ...} (see schemas.js), of matchup analyses
+  platforms: [],
+  // {start, assumptions}: how to size its spacecraft (see sizing.js)
+  sizing: {}
 };
 export let selectedSatellite = -1;
 
@@ -131,7 +140,10 @@ export function exportDesign() {
       return exported;
     }),
     stations: design.stations,
-    targets: design.targets
+    relays: design.relays,
+    targets: design.targets,
+    platforms: design.platforms,
+    sizing: design.sizing
   };
 }
 
@@ -170,8 +182,17 @@ export function importDesign(data) {
   if (data && data.stations) {
     design.stations = data.stations;
   }
+  if (data && (data.stations || data.relays)) {
+    // (none in a design saved before there were relays)
+    design.relays = data.relays || [];
+  }
   if (data && data.targets) {
     design.targets = data.targets;
+  }
+  if (data && data.satellites) {
+    // (none in a design saved before there were platforms, or sizing)
+    design.platforms = _.isArray(data.platforms) ? data.platforms : [];
+    design.sizing = _.isPlainObject(data.sizing) ? data.sizing : {};
   }
   selectedSatellite = design.satellites.length ? 0 : -1;
   renderSatelliteList();
@@ -290,6 +311,13 @@ export function renderSatelliteList() {
       openSatelliteDialog();
     }
   });
+}
+
+// Opens the dialog of a satellite of the design, at a tab.
+export function editSatellite(item, tab) {
+  selectedSatellite = design.satellites.indexOf(item);
+  renderSatelliteList();
+  openSatelliteDialog(tab);
 }
 
 // Adds satellites or constellations to the design (in one color: by default,

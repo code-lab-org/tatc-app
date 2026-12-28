@@ -4,7 +4,7 @@ from unittest import mock
 import numpy as np
 import pandas as pd
 import shapely
-from shapely.geometry import box
+from shapely.geometry import box, mapping
 from tatc.analysis import (
     aggregate_observations,
     collect_footprints,
@@ -18,6 +18,7 @@ from tatc.schemas import (
     WalkerConstellation,
 )
 
+from tatc_app.generation.masks import wrap_mask
 from tatc_app.swaths.schemas import SwathAnalysisRequest, SwathAnalysisResult
 from tatc_app.swaths.summary import area_km2
 
@@ -92,6 +93,33 @@ class RegionTestCase(TatcTestCase):
     def test_area(self):
         self.assertAlmostEqual(area_km2(box(-180, -90, 180, 90)) / 510065622, 1, 5)
         self.assertEqual(area_km2(None), 0)
+
+    def test_region_across_antimeridian(self):
+        # the area observed is that of the region's parts on each side
+        def analyze(region):
+            return self.analyze(
+                self.request(
+                    region=mapping(region),
+                    coincidence=None,
+                    end=START + timedelta(hours=6),
+                )
+            ).summary
+
+        whole = analyze(box(160, 20, 200, 50))
+        parts = [analyze(box(160, 20, 180, 50)), analyze(box(-180, 20, -160, 50))]
+        self.assertAlmostEqual(whole.area / area_km2(box(0, 20, 40, 50)), 1, 9)
+        self.assertGreater(whole.covered, 0)
+        self.assertAlmostEqual(
+            whole.covered * whole.area / sum(p.covered * p.area for p in parts), 1, 6
+        )
+
+    def test_wrap_mask(self):
+        inside = box(-150, -30, 150, 30)  # (wide, not across the antimeridian)
+        self.assertIs(wrap_mask(inside), inside)
+        for mask in (box(170, -10, 190, 10), box(-190, -10, -170, 10)):
+            wrapped = wrap_mask(mask)
+            self.assertEqual(wrapped.bounds, (-180, -10, 180, 10))
+            self.assertAlmostEqual(wrapped.area, mask.area)
 
     def test_region_analysis(self):
         request = self.request()

@@ -15,9 +15,9 @@ from shapely.geometry import MultiPolygon, Polygon, box
 
 from ..analysis.schemas import MAX_DISPLAY_STEPS, AnalysisRequest, AnimatedResult
 from ..coincidence.schemas import CoincidencePlatforms
-from ..generation.masks import resolve_mask
+from ..generation.masks import resolve_mask, wrap_mask
 from ..generation.schemas import Mask, TimeGenerator, mask_spec
-from ..satellites import validate_instrument_index
+from ..satellites import validate_instrument_index, validate_views
 from ..utils.schemas import CamelModel
 from .summary import RegionSummary
 
@@ -113,7 +113,8 @@ class SwathAnalysisRequest(AnalysisRequest):
         region = GLOBE if region is None else region
         if region.is_empty or region.area <= 0:
             raise ValueError("Invalid region: it has no area.")
-        self._region = region
+        # (longitudes within 180 degrees, which its area is projected from)
+        self._region = wrap_mask(region)
         return self
 
     @model_validator(mode="after")
@@ -123,6 +124,9 @@ class SwathAnalysisRequest(AnalysisRequest):
         swaths have a region and at least two platforms.
         """
         validate_instrument_index(self.satellites, self.instrument_index)
+        # (without swath segments or a region, only orbit tracks are given)
+        if self.segment is not None or self._region is not None:
+            validate_views(self.satellites, self.instrument_index)
         self.get_sample_times()
         if self.coincidence is not None:
             if self._region is None:

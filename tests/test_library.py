@@ -1,3 +1,4 @@
+import json
 import os
 import sqlite3
 import tempfile
@@ -7,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 from unittest import mock
 from uuid import uuid4
 
+import tatc
 from tatc.schemas import GeneralPerturbationsOrbit, Instrument, Satellite
 
 from tatc_app import limits
@@ -16,6 +18,7 @@ from tatc_app.coverage.schemas import CoverageAnalysisRequest, CoverageAnalysisR
 from tatc_app.generation.schemas import CellGenerator, PointGenerator
 from tatc_app.library.database import SCHEMA_VERSION, Library
 from tatc_app.main import app
+from tatc_app.overflight.schemas import OverflightAnalysisRequest
 
 from .base import TLE, TatcTestCase
 
@@ -162,10 +165,14 @@ class RunsTestCase(LibraryTestCase):
         self.assertEqual(saved["summary"], result.summary.model_dump(mode="json"))
         self.assertEqual(saved["request"], request)
         self.assertEqual(saved["design"], DESIGN)
+        # the version of TAT-C is the one of the results
+        self.assertEqual(result.tatc_version, tatc.__version__)
+        self.assertEqual(saved["tatc_version"], tatc.__version__)
         # listed with summaries, without inputs, and by analysis
         listed = self.client.get("/runs").json()
         self.assertEqual([r["id"] for r in listed], [saved["id"]])
         self.assertIn("summary", listed[0])
+        self.assertEqual(listed[0]["tatc_version"], tatc.__version__)
         self.assertNotIn("request", listed[0])
         self.assertEqual(len(self.client.get("/runs?analysis=coverage").json()), 1)
         self.assertEqual(self.client.get("/runs?analysis=latency").json(), [])
@@ -178,6 +185,23 @@ class RunsTestCase(LibraryTestCase):
         self.sign_in("a")
         self.assertEqual(self.client.delete(f"/runs/{saved['id']}").status_code, 204)
         self.assertEqual(self.client.get("/runs").json(), [])
+
+    def test_version_of_results(self):
+        # the version of the worker, not the server's, or none if the results
+        # do not have it
+        request, task_id = self.run_coverage()
+        result = self.get_json(f"/analyze/coverage/{task_id}")
+        for version in ("3.11.0", None):
+            with (
+                self.subTest(version=version),
+                mock.patch(
+                    "tatc_app.library.router.get_task_result",
+                    return_value=json.dumps(dict(result, tatc_version=version)),
+                ),
+            ):
+                response = self.save_run(task_id, request)
+                self.assertEqual(response.status_code, 200, response.text)
+                self.assertEqual(response.json()["tatc_version"], version)
 
     def test_results_of_another_analysis(self):
         request, task_id = self.run_coverage()
@@ -250,7 +274,8 @@ class RunsTestCase(LibraryTestCase):
         self.assertEqual(len(self.client.get("/runs?analysis=coincidence").json()), 1)
 
     def test_run_without_summary(self):
-        # point access runs have no summary, so their results are not read
+        # point access runs have no summary, so they save without results
+        # (with the version of TAT-C, if available)
         request = {
             "satellites": [coverage_request().satellites[0].model_dump(mode="json")],
             "start": START.isoformat(),
@@ -269,6 +294,14 @@ class RunsTestCase(LibraryTestCase):
         )
         self.assertEqual(response.status_code, 200, response.text)
         self.assertIsNone(response.json()["summary"])
+        self.assertIsNone(response.json()["tatc_version"])
+        task = self.run_analysis(
+            "/analyze/overflight", OverflightAnalysisRequest.model_validate(request)
+        )
+        response = self.save_run(task["task_id"], request, analysis="access")
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertIsNone(response.json()["summary"])
+        self.assertEqual(response.json()["tatc_version"], tatc.__version__)
 
     def save_run(self, task_id: str, request: dict, **kwargs):
         return self.client.post(
@@ -369,6 +402,7 @@ class MigrationTestCase(unittest.TestCase):
                 """)
         library = Library(path)
         self.assertEqual(library.list_runs("u")[0]["design_id"], None)
+        self.assertEqual(library.list_runs("u")[0]["tatc_version"], None)
         self.assertEqual(library.list_designs("u")[0]["runs"], 0)
         library.update_run("u", "r", design_id="d")
         self.assertEqual(library.list_designs("u")[0]["runs"], 1)
@@ -377,3 +411,16 @@ class MigrationTestCase(unittest.TestCase):
         self.assertEqual(version, SCHEMA_VERSION)
         # opening it again does not migrate it again
         self.assertEqual(Library(path).list_runs("u", design_id="d")[0]["id"], "r")
+
+    def test_migrate_after_an_earlier_release(self):
+        # an earlier release sets the version of the schema back, and saves
+        # runs without the columns added since
+        path = os.path.join(tempfile.mkdtemp(prefix="tatc-app-test-"), "back.db")
+        run = Library(path).create_run("u", "R", "access", {}, {}, None, None, "3.12.0")
+        with closing(sqlite3.connect(path)) as connection:
+            connection.execute("PRAGMA user_version=1")
+        library = Library(path)
+        self.assertEqual(library.get_run("u", run["id"]), run)
+        with closing(sqlite3.connect(path)) as connection:
+            version = connection.execute("PRAGMA user_version").fetchone()[0]
+        self.assertEqual(version, SCHEMA_VERSION)

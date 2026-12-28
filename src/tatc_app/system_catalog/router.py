@@ -20,6 +20,13 @@ from .instruments import (
     get_instrument_entry,
     list_instrument_entries,
 )
+from .networks import (
+    CatalogGroundNetwork,
+    CatalogRelay,
+    list_ground_networks,
+    list_relays,
+)
+from .surface import CatalogSurfaceNetwork, list_surface_networks
 from .systems import (
     CatalogBuildRequest,
     CatalogBuildResult,
@@ -84,11 +91,47 @@ async def build_catalog_system(
         raise HTTPException(status_code=422, detail=str(error)) from error
 
 
+@router.get("/networks", response_model=List[CatalogGroundNetwork])
+async def list_catalog_networks() -> List[CatalogGroundNetwork]:
+    """
+    Endpoint to list the ground station networks of the TAT-C system catalog,
+    with their stations (not those that receive data through relay
+    satellites).
+
+    Returns:
+        List[CatalogGroundNetwork]: The networks.
+    """
+    return await asyncio.to_thread(list_ground_networks)
+
+
+@router.get("/surface-networks", response_model=List[CatalogSurfaceNetwork])
+async def list_catalog_surface_networks() -> List[CatalogSurfaceNetwork]:
+    """
+    Endpoint to list the networks of surface stations and weather radars of the
+    TAT-C system catalog, for matchup analyses.
+
+    Returns:
+        List[CatalogSurfaceNetwork]: The networks.
+    """
+    return await asyncio.to_thread(list_surface_networks)
+
+
+@router.get("/relays", response_model=List[CatalogRelay])
+async def list_catalog_relays() -> List[CatalogRelay]:
+    """
+    Endpoint to list the data relays of the TAT-C system catalog (NASA's
+    Tracking and Data Relay Satellites), for latency analyses.
+
+    Returns:
+        List[CatalogRelay]: The relays.
+    """
+    return await asyncio.to_thread(list_relays)
+
+
 @router.get("/instruments", response_model=List[CatalogInstrumentEntry])
 async def list_catalog_instruments() -> List[CatalogInstrumentEntry]:
     """
-    Endpoint to list the instruments of the TAT-C instrument catalog whose
-    views TAT-C analyzes (not limb sounders or radio occultation receivers).
+    Endpoint to list the instruments of the TAT-C instrument catalog.
 
     Returns:
         List[CatalogInstrumentEntry]: The instruments.

@@ -29,7 +29,7 @@ services:
       TATC_BROKER: amqp://guest:guest@broker:5672//
       TATC_BACKEND: redis://backend:6379/
   broker:
-    image: rabbitmq:3
+    image: rabbitmq:4
     ports:
       - "5672:5672"
     volumes:

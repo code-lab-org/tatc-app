@@ -9,10 +9,15 @@ import io
 from enum import Enum
 from functools import lru_cache
 from importlib import resources
-from typing import FrozenSet, Optional, Union
+from typing import FrozenSet, NamedTuple, Optional, Tuple, Union
 
 import geopandas as gpd
-from shapely.geometry import MultiPolygon, Polygon, shape
+from shapely import union_all
+from shapely.affinity import translate
+from shapely.geometry import MultiPolygon, Polygon, box, shape
+
+# whole turns of the Earth (degrees) at which masks may extend
+_TURNS = (-360, 0, 360)
 
 
 class KnownShape(str, Enum):
@@ -55,6 +60,32 @@ def country_codes() -> FrozenSet[str]:
     return frozenset(_load_countries().ISO_A3_EH) - {"-99"}
 
 
+class CountryRegion(NamedTuple):
+    """
+    A country available as a mask.
+    """
+
+    code: str
+    name: str
+    area: float
+
+
+@lru_cache(maxsize=None)
+def list_countries() -> Tuple[CountryRegion, ...]:
+    """
+    Lists the countries available as masks, with their ISO 3166-1 alpha-3
+    codes, names, and areas (square meters), in order of name.
+    """
+    world = _load_countries()
+    world = world[world.ISO_A3_EH.isin(country_codes())]
+    # an equal-area projection
+    areas = world.to_crs("EPSG:6933").area
+    # `NAME` is the common name but, if long, abbreviated ("Dem. Rep. Congo")
+    names = world.NAME.where(~world.NAME.str.contains(".", regex=False), world.ADMIN)
+    countries = map(CountryRegion, world.ISO_A3_EH, names, areas)
+    return tuple(sorted(countries, key=lambda country: country.name.casefold()))
+
+
 def load_country_mask(iso_3166_1_alpha3: str) -> Union[Polygon, MultiPolygon]:
     """
     Loads a country geometry from its ISO 3166-1 alpha-3 code.
@@ -94,6 +125,31 @@ def load_known_shape(known_shape: KnownShape) -> Union[Polygon, MultiPolygon]:
             .geometry.union_all()
         )
     raise ValueError(f"Unknown shape: {known_shape}")
+
+
+def wrap_mask(
+    mask: Union[Polygon, MultiPolygon],
+) -> Union[Polygon, MultiPolygon]:
+    """
+    Wraps the parts of a mask beyond 180 degrees longitude (as of a mask
+    drawn across the antimeridian) to longitudes from -180 to 180 degrees,
+    splitting it at the antimeridian. Its edges stay as drawn, however long.
+
+    Args:
+        mask (Union[Polygon, MultiPolygon]): The mask.
+
+    Returns:
+        Union[Polygon, MultiPolygon]: The wrapped mask.
+    """
+    west, south, east, north = mask.bounds
+    if west >= -180 and east <= 180:
+        return mask
+    turns = [mask.intersection(box(t - 180, south, t + 180, north)) for t in _TURNS]
+    wrapped = union_all([translate(part, -t) for part, t in zip(turns, _TURNS)])
+    if isinstance(wrapped, (Polygon, MultiPolygon)):
+        return wrapped
+    # leave out the points and lines where the mask only touches a meridian
+    return MultiPolygon([g for g in wrapped.geoms if isinstance(g, Polygon)])
 
 
 def resolve_mask(

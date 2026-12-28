@@ -9,6 +9,7 @@ periods are then combined as the observations of a coverage analysis (see
 @author: Paul T. Grogan <paul.grogan@asu.edu>
 """
 
+import functools
 from datetime import datetime, timedelta
 from typing import Dict, List, Optional
 
@@ -23,8 +24,9 @@ from tatc.schemas import Satellite
 
 from ..analysis.sample_sizes import drop_coarse, size_observations
 from ..analysis.tasks import deserialize_members, tag
-from ..coverage.tasks import OBSERVATION_COLUMNS
-from ..utils.serialization import empty_frame, from_geojson, to_geojson
+from ..analysis.value import ValueSettings, total_coverage
+from ..coverage.tasks import OBSERVATION_COLUMNS, empty_observations
+from ..utils.serialization import from_geojson, to_geojson
 from ..worker import app
 
 # joins a member's name to its instrument's while platforms are systems
@@ -73,27 +75,50 @@ def _from_systems(coincident: pd.DataFrame) -> pd.DataFrame:
     return restored
 
 
-def collect_coincident_observations(  # pylint: disable=too-many-arguments
+def collect_fine_observations(
     points: gpd.GeoDataFrame,
     satellites: List[Satellite],
     start: datetime,
     end: datetime,
-    min_platforms: int = 2,
-    max_time_difference: timedelta = timedelta(0),
-    instantaneous: bool = False,
-    systems: Optional[Dict[str, str]] = None,
     max_sample_size: Optional[float] = None,
 ) -> gpd.GeoDataFrame:
     """
-    Collects the coincident observations of points by all instruments of
-    satellites, aggregated as observations (see
-    `coverage.tasks.collect_sized_observations`).
+    Collects the observations of points by all instruments of satellites,
+    without those coarser than a maximum sample size.
 
     Args:
         points (geopandas.GeoDataFrame): The points.
         satellites (List[tatc.schemas.Satellite]): The satellites.
         start (datetime.datetime): The start of the analysis period.
         end (datetime.datetime): The end of the analysis period.
+        max_sample_size (Optional[float]): The largest ground sample size
+            (meters) of an observation that counts (see
+            `analysis.sample_sizes`), or `None` for every observation.
+
+    Returns:
+        geopandas.GeoDataFrame: The observations.
+    """
+    observations = collect_observations(
+        points, satellites, start, end, instrument_index=None
+    )
+    if max_sample_size is None:
+        return observations
+    return drop_coarse(size_observations(observations, satellites), max_sample_size)
+
+
+def aggregate_coincident(
+    observations: gpd.GeoDataFrame,
+    min_platforms: int = 2,
+    max_time_difference: timedelta = timedelta(0),
+    instantaneous: bool = False,
+    systems: Optional[Dict[str, str]] = None,
+) -> gpd.GeoDataFrame:
+    """
+    Finds the coincident observations among those of satellites, aggregated as
+    observations (see `coverage.tasks.aggregate`).
+
+    Args:
+        observations (geopandas.GeoDataFrame): The observations.
         min_platforms (int): The minimum number of platforms observing at
             once.
         max_time_difference (datetime.timedelta): The maximum time between
@@ -103,23 +128,13 @@ def collect_coincident_observations(  # pylint: disable=too-many-arguments
         systems (Optional[Dict[str, str]]): The platform (system) of each
             member satellite, by name, or `None` if each member is a
             platform.
-        max_sample_size (Optional[float]): The largest ground sample size
-            (meters) of an observation that counts (see
-            `analysis.sample_sizes`), or `None` for every observation.
 
     Returns:
         geopandas.GeoDataFrame: The aggregated coincident observations, with
             the contributing satellites and instruments of each.
     """
-    observations = collect_observations(
-        points, satellites, start, end, instrument_index=None
-    )
-    if max_sample_size is not None:
-        observations = drop_coarse(
-            size_observations(observations, satellites), max_sample_size
-        )
     if observations.empty:
-        return empty_frame(OBSERVATION_COLUMNS)
+        return empty_observations()
     if systems is not None:
         observations = _to_systems(observations, systems)
     coincident = find_coincident_observations(
@@ -129,7 +144,7 @@ def collect_coincident_observations(  # pylint: disable=too-many-arguments
         instantaneous=instantaneous,
     )
     if coincident.empty:
-        return empty_frame(OBSERVATION_COLUMNS)
+        return empty_observations()
     if systems is not None:
         coincident = _from_systems(coincident)
     return aggregate_observations(coincident)[OBSERVATION_COLUMNS]
@@ -146,7 +161,8 @@ def collect_coincidence_task(  # pylint: disable=too-many-arguments
     instantaneous: bool = False,
     systems: Optional[dict] = None,
     max_sample_size: Optional[float] = None,
-) -> dict:
+    value: Optional[dict] = None,
+) -> list:
     """
     Task to collect the coincident observations of a chunk of points.
 
@@ -164,20 +180,34 @@ def collect_coincidence_task(  # pylint: disable=too-many-arguments
             name, or `None` if each member is a platform.
         max_sample_size (Optional[float]): The largest ground sample size
             (meters) of an observation that counts, or `None`.
+        value (Optional[dict]): JSON serialized `ValueSettings` to measure
+            the value of members, or `None`.
 
     Returns:
-        dict: Tagged (`obs`) GeoJSON serialized aggregated coincident
-            observations (combined by `coverage.tasks.combine_coverage_task`).
+        list: Tagged (`obs`) GeoJSON serialized aggregated coincident
+            observations, and, if measured, tagged (`value`) totals with every
+            member and without each (combined by
+            `coverage.tasks.combine_coverage_task`).
     """
-    results = collect_coincident_observations(
-        from_geojson(points),
-        deserialize_members(satellites),
-        datetime.fromisoformat(start),
-        datetime.fromisoformat(end),
-        min_platforms,
-        timedelta(seconds=max_time_difference),
-        instantaneous,
-        systems,
-        max_sample_size,
+    targets = from_geojson(points)
+    period = (datetime.fromisoformat(start), datetime.fromisoformat(end))
+    observations = collect_fine_observations(
+        targets, deserialize_members(satellites), *period, max_sample_size
     )
-    return tag("obs", to_geojson(results))
+    aggregate = functools.partial(
+        aggregate_coincident,
+        min_platforms=min_platforms,
+        max_time_difference=timedelta(seconds=max_time_difference),
+        instantaneous=instantaneous,
+        systems=systems,
+    )
+    results = [tag("obs", to_geojson(aggregate(observations)))]
+    if value is not None:
+        settings = ValueSettings.model_validate(value)
+        results.append(
+            tag(
+                "value",
+                total_coverage(observations, targets, *period, settings, aggregate),
+            )
+        )
+    return results

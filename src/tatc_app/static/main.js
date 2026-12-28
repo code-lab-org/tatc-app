@@ -14,6 +14,11 @@ import { setupPreview } from "./preview.js";
 import { cancelRegionGrid, generateRegionGrid, gridPoints, regionOutline, setupRegion } from "./region.js";
 import { setupSatelliteDialog } from "./satellite-dialog.js";
 import { addTarget, renderStations, setupSites } from "./sites.js";
+import { setupMatchups } from "./matchups.js";
+import { setupSizing } from "./sizing.js";
+import { findFront, setupSweep } from "./sweep.js";
+import { setupStationCatalog } from "./station-catalog.js";
+import { setupTasking } from "./tasking.js";
 import { comparisonChart, coverageChart, histogramChart } from "./summary.js";
 import { COVERAGE_TERMS } from "./terms.js";
 
@@ -22,11 +27,16 @@ $(function() {
   setupDisplay();
   setupDesignState();
   setupSatelliteDialog();
+  setupSizing();
   setupFilter();
   setupCatalog();
   setupPreview();
   setupRegion();
   setupSites();
+  setupStationCatalog();
+  setupSweep();
+  setupTasking();
+  setupMatchups();
   setupAnalysis();
   setupLibrary();
   loadInitialDesign();
@@ -47,5 +57,6 @@ window.tatc = {
   coverageChart: coverageChart,
   histogramChart: histogramChart,
   comparisonChart: comparisonChart,
+  findFront: findFront,
   COVERAGE_TERMS: COVERAGE_TERMS
 };

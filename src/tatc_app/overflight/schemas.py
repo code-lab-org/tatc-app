@@ -12,7 +12,7 @@ from tatc.schemas import Point
 
 from ..analysis.schemas import AnalysisRequest, AnimatedResult
 from ..analysis.timeline import Timeline
-from ..satellites import validate_instrument_index
+from ..satellites import validate_instrument_index, validate_views
 
 # maximum number of points in an overflight analysis (to analyze more, use a
 # coverage analysis)
@@ -41,9 +41,11 @@ class OverflightAnalysisRequest(AnalysisRequest):
     @model_validator(mode="after")
     def validate_instruments(self) -> "OverflightAnalysisRequest":
         """
-        Validates the instrument index is in bounds.
+        Validates the instrument index is in bounds, of instruments that view
+        targets.
         """
         validate_instrument_index(self.satellites, self.instrument_index)
+        validate_views(self.satellites, self.instrument_index)
         return self
 
 

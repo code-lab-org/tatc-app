@@ -1,6 +1,6 @@
 from shapely.geometry import box, shape
 
-from tatc_app.generation.masks import resolve_mask
+from tatc_app.generation.masks import country_codes, resolve_mask
 
 from .base import TatcTestCase
 
@@ -28,6 +28,20 @@ class RegionOutlineTestCase(TatcTestCase):
         # edges along the parallels are subdivided (at most 1 degree long)
         self.assertGreaterEqual(len(coordinates), 2 * 360)
         self.assertAlmostEqual(shape(feature["geometry"]).area, band.area)
+
+    def test_countries(self):
+        countries = self.get_json("/generate/countries")
+        self.assertEqual({c["code"] for c in countries}, country_codes())
+        self.assertEqual(len(countries), len(country_codes()))
+        names = {c["code"]: c["name"] for c in countries}
+        self.assertEqual(names["USA"], "United States of America")
+        self.assertEqual(names["FRA"], "France")
+        # names are not abbreviated, and tell countries apart
+        self.assertEqual(names["COD"], "Democratic Republic of the Congo")
+        self.assertFalse([name for name in names.values() if "." in name])
+        self.assertEqual(len(set(names.values())), len(names))
+        areas = {c["code"]: c["area"] for c in countries}
+        self.assertAlmostEqual(areas["FRA"] / 1e12, 0.64, delta=0.05)
 
     def test_globe_and_invalid(self):
         self.assertEqual(self.outline(None), [])
