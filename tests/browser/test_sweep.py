@@ -7,6 +7,7 @@ import json
 import random
 
 import pandas as pd
+import pytest
 from tatc.tradespace import pareto_front
 
 from .helpers import (
@@ -17,6 +18,8 @@ from .helpers import (
     wait_for_dialog,
     wait_for_requests,
 )
+
+pytestmark = pytest.mark.no_globe
 
 FLEET = {
     "type": "walker",

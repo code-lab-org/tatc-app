@@ -2,6 +2,8 @@
 Browser tests of dialogs, scripts from CDNs, and the list of saved runs.
 """
 
+import pytest
+
 from .helpers import (
     add_sites_and_satellite,
     close_dialog,
@@ -9,6 +11,8 @@ from .helpers import (
     run_analysis,
     wait_for_dialog,
 )
+
+pytestmark = pytest.mark.no_globe
 
 
 def test_datatables_loaded_with_integrity_hash(page):

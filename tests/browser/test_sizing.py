@@ -5,7 +5,11 @@ satellite dialog, and the assumptions of the design.
 
 import json
 
+import pytest
+
 from .helpers import close_dialog, wait_for_dialog, wait_for_requests
+
+pytestmark = pytest.mark.no_globe
 
 
 def fill(page, container: str, label: str, value: str) -> None:

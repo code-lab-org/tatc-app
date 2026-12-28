@@ -487,6 +487,12 @@ CI), where one process is as fast. CI shares the tests among four machines
 instead: `TATC_BROWSER_SHARD=1/4` runs every fourth test from the first, up to
 `4/4`. To change the number of machines, edit `shard` in the workflow.
 
+Most of the time of these tests is spent drawing the globe, which CI does
+without a GPU. Mark a test `@pytest.mark.no_globe` if it does not need the globe,
+such as one of forms: the globe is then not drawn, and script errors of drawing
+it are not found. Leave the marker out of tests that show something on the globe
+that no other test does.
+
 The [Tests](https://github.com/code-lab-org/tatc-app/blob/main/.github/workflows/test.yml)
 workflow checks the code style and runs the tests (with their coverage in the
 job summary) on every pull request, and before the images are built and
