@@ -345,10 +345,13 @@ export const INSTRUMENT_SPECS = {
     label: "Pointed (field of view)",
     fields: [
       _.assign({ key: "cross_track_field_of_view", label: "Cross-track FOV", type: "number", min: 0, max: 180, default: 30, group: "fov" }, ANGLE),
-      _.assign({ key: "along_track_field_of_view", label: "Along-track FOV", type: "number", min: 0, max: 180, default: 1, group: "fov" }, ANGLE),
+      _.assign({ key: "along_track_field_of_view", label: "Along-track FOV", type: "number", min: 0, max: 180, default: 1, group: "fov", help: "Of the view at an instant. The swath of a swept instrument does not depend on it" }, ANGLE),
       _.assign({ key: "roll_angle", label: "Roll", type: "number", min: -180, max: 180, default: 0, group: "pointing" }, ANGLE),
       _.assign({ key: "pitch_angle", label: "Pitch", type: "number", min: -180, max: 180, default: 0, group: "pointing" }, ANGLE),
-      { key: "is_rectangular", label: "Rectangular", type: "checkbox", default: false },
+      { key: "is_rectangular", label: "Rectangular", type: "checkbox", default: false, group: "view" },
+      // (new instruments are swept, so that their swaths have no gaps between
+      // time steps, though the library's default is not)
+      { key: "is_swept", label: "Swept along track", type: "checkbox", default: true, group: "view", help: "Observes without pause as the satellite moves, as a pushbroom imager or cross-track scanner does: footprints cover the whole of each time step. If not, each is the view at an instant, with gaps between them if the along-track field of view is narrower than the ground covered in a time step" },
       _.assign({ key: "field_of_regard", label: "Field of regard", type: "number", min: 0, max: 360, optional: true, help: "Blank for the default" }, ANGLE),
       // pixels, which size the ground samples (blank for one pixel across
       // the field of view)

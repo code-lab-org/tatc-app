@@ -143,6 +143,11 @@ by `__version__` in `src/tatc_app/__init__.py`.
   version of TAT-C for existing runs.
 - The Information tab shows the version of TAT-C installed on the server, also
   the `x-tatc-version` of the OpenAPI schema, rather than a fixed one.
+- New pointed instruments are swept along track (Swept along track, in the form
+  of an instrument): their footprints cover the whole of each time step, so that
+  ground track swaths have no gaps. Their along-track field of view, of 1 degree
+  by default, left most of the swath out. Instruments of saved designs do not
+  change: check Swept along track for them to have no gaps.
 - Require TAT-C 3.12 (>= 3.12.0, < 3.13). Update workers with the server.
   Some results change, so runs saved before differ from new ones:
   - The points of Fibonacci lattices, and of the last row and column of

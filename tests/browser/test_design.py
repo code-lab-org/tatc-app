@@ -171,6 +171,38 @@ def test_swath_width_follows_elevation_angle(page, edit):
     assert validate(page).startswith("Valid: ")
 
 
+def test_pointed_instrument_is_swept(page, edit):
+    # a new pointed instrument is swept, so that its swath has no gaps
+    edited = edit({"type": "satellite", "name": "Sat", "orbit": CIRCULAR})
+    page.click("#satellite-instruments-tab")
+    page.select_option("#instrument-type", "pointed")
+    swept = page.locator("#instrument-fields").get_by_label("Swept along track")
+    assert swept.is_checked()
+    assert edited()["instruments"][0]["is_swept"] is True
+    assert validate(page).startswith("Valid: 1 satellite")
+    swept.uncheck()
+    assert edited()["instruments"][0]["is_swept"] is False
+    close_dialog(page, "#satellite-dialog")
+    # an instrument saved without the setting is not
+    pointed = {
+        "type": "pointed",
+        "name": "Camera",
+        "cross_track_field_of_view": 20,
+        "along_track_field_of_view": 5,
+    }
+    edited = edit(
+        {
+            "type": "satellite",
+            "name": "Sat",
+            "orbit": CIRCULAR,
+            "instruments": [pointed],
+        }
+    )
+    page.click("#satellite-instruments-tab")
+    assert not swept.is_checked()
+    assert not edited()["instruments"][0].get("is_swept")
+
+
 def test_attitude(page, edit):
     pointed = {
         "type": "pointed",

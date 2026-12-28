@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta, timezone
 
+from shapely.geometry import shape
 from tatc.schemas import (
     CircularOrbit,
     Instrument,
@@ -31,6 +32,46 @@ class AnalyzeSwathsTestCase(TatcTestCase):
         )
         self.start = datetime(2022, 6, 1, tzinfo=timezone.utc)
         self.end = self.start + timedelta(hours=3)
+
+    def test_swept_swaths_have_no_gaps(self):
+        areas = {}
+        for name, options in {
+            "instant": {"along_track_field_of_view": 1},
+            "swept": {"along_track_field_of_view": 1, "is_swept": True},
+        }.items():
+            constellation = self.constellation.model_copy(
+                update={
+                    "instruments": [
+                        PointedInstrument(
+                            name="Imager", cross_track_field_of_view=30, **options
+                        )
+                    ]
+                }
+            )
+            result = self.analysis_result(
+                "/analyze/swaths",
+                SwathAnalysisRequest(
+                    satellites=[constellation],
+                    start=self.start,
+                    # (within the first pass from the equator to near the pole)
+                    end=self.start + timedelta(minutes=10),
+                    step=timedelta(seconds=60),
+                    segment=timedelta(minutes=10),
+                ),
+                SwathAnalysisResult,
+            )
+            swaths = [
+                shape(feature.geometry.model_dump())
+                for feature in result.swaths.features
+            ]
+            self.assertEqual(len(swaths), 2)
+            areas[name] = swaths
+        for instant, swept in zip(areas["instant"], areas["swept"]):
+            # a view at an instant every step leaves most of the swath out
+            self.assertEqual(len(instant.geoms), 11)
+            self.assertLess(instant.area, 0.1 * swept.area)
+            # one strip (in parts only if split at the antimeridian)
+            self.assertLessEqual(len(getattr(swept, "geoms", [swept])), 2)
 
     def test_analyze_swaths(self):
         result = self.analysis_result(
