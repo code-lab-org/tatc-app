@@ -29,6 +29,8 @@ by `__version__` in `src/tatc_app/__init__.py`.
   every chunk of points. Each flow without a member counts toward
   `TATC_MAX_FLOW_SAMPLES`, so long analyses of many satellites may need a longer
   time step, or to measure the value of whole constellations.
+- Coverage, coincidence, sounding, and sweep analyses measure the value of members
+  (or the coverage of designs) up to five times faster, with the same results.
 - The server and workers exchange points, observations, and other data frames in a
   compact form rather than as GeoJSON, which takes a fraction of the time and size.
   Results are the same. Update the server and workers together.

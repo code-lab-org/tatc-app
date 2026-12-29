@@ -166,9 +166,7 @@ def collect_coverage_task(points: str, satellites: list, settings: dict) -> list
     if sizes is not None:
         results.append(tag("size", sizes.to_json(orient="records")))
     if options.value is not None:
-        totals = total_coverage(
-            observations, targets, *options.period, options.value, aggregate
-        )
+        totals = total_coverage(observations, targets, *options.period, options.value)
         results.append(tag("value", totals))
     return results
 

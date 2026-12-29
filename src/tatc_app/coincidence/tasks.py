@@ -119,12 +119,34 @@ def collect_fine_observations(
     return drop_coarse(size_observations(observations, satellites), max_sample_size)
 
 
+def select_coincident(
+    observations: gpd.GeoDataFrame, settings: CoincidenceSettings
+) -> gpd.GeoDataFrame:
+    """
+    Selects the coincident observations among those of satellites.
+
+    Args:
+        observations (geopandas.GeoDataFrame): The observations.
+        settings (CoincidenceSettings): The settings.
+
+    Returns:
+        geopandas.GeoDataFrame: The coincident observations, relabeled by system
+            if those are the platforms (see `_to_systems`).
+    """
+    if observations.empty:
+        return observations
+    if settings.platform_systems is not None:
+        observations = _to_systems(observations, settings.platform_systems)
+    return find_coincident_observations(
+        observations,
+        min_platforms=settings.min_platforms,
+        max_time_difference=settings.max_time_difference,
+        instantaneous=settings.instantaneous,
+    )
+
+
 def aggregate_coincident(
-    observations: gpd.GeoDataFrame,
-    min_platforms: int = 2,
-    max_time_difference: timedelta = timedelta(0),
-    instantaneous: bool = False,
-    systems: Optional[Dict[str, str]] = None,
+    observations: gpd.GeoDataFrame, settings: CoincidenceSettings
 ) -> gpd.GeoDataFrame:
     """
     Finds the coincident observations among those of satellites, aggregated as
@@ -132,33 +154,16 @@ def aggregate_coincident(
 
     Args:
         observations (geopandas.GeoDataFrame): The observations.
-        min_platforms (int): The minimum number of platforms observing at
-            once.
-        max_time_difference (datetime.timedelta): The maximum time between
-            coincident observations.
-        instantaneous (bool): True to compare the observations' epochs
-            rather than their periods.
-        systems (Optional[Dict[str, str]]): The platform (system) of each
-            member satellite, by name, or `None` if each member is a
-            platform.
+        settings (CoincidenceSettings): The settings.
 
     Returns:
         geopandas.GeoDataFrame: The aggregated coincident observations, with
             the contributing satellites and instruments of each.
     """
-    if observations.empty:
-        return empty_observations()
-    if systems is not None:
-        observations = _to_systems(observations, systems)
-    coincident = find_coincident_observations(
-        observations,
-        min_platforms=min_platforms,
-        max_time_difference=max_time_difference,
-        instantaneous=instantaneous,
-    )
+    coincident = select_coincident(observations, settings)
     if coincident.empty:
         return empty_observations()
-    if systems is not None:
+    if settings.platform_systems is not None:
         coincident = _from_systems(coincident)
     return aggregate_observations(coincident)[OBSERVATION_COLUMNS]
 
@@ -187,17 +192,14 @@ def collect_coincidence_task(points: str, satellites: list, settings: dict) -> l
         *options.period,
         options.sample_size and options.sample_size.max_sample_size,
     )
-    aggregate = functools.partial(
-        aggregate_coincident,
-        min_platforms=options.min_platforms,
-        max_time_difference=options.max_time_difference,
-        instantaneous=options.instantaneous,
-        systems=options.platform_systems,
-    )
-    results = [tag("obs", pack_frame(aggregate(observations)))]
+    results = [tag("obs", pack_frame(aggregate_coincident(observations, options)))]
     if options.value is not None:
         totals = total_coverage(
-            observations, targets, *options.period, options.value, aggregate
+            observations,
+            targets,
+            *options.period,
+            options.value,
+            select=functools.partial(select_coincident, settings=options),
         )
         results.append(tag("value", totals))
     return results

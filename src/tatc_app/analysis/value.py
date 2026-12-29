@@ -13,13 +13,13 @@ tasking and matchups) summarize their results again without each member, and
 """
 
 from datetime import datetime
-from typing import Callable, Dict, Iterator, List, Optional
+from typing import Callable, Dict, List, Optional
 
 import geopandas as gpd
 import numpy as np
 import pandas as pd
 from pydantic import BaseModel
-from tatc.analysis import reduce_observations
+from tatc.utils.geometry import hash_geometry
 
 from .metrics import MemberValue, MemberValueSummary, ValueMetrics, Weighting
 from .response import DEADLINE_COLUMN, compute_observation_response
@@ -74,13 +74,51 @@ def total_metrics(
     return totals
 
 
+def merge_periods(observations: pd.DataFrame) -> pd.DataFrame:
+    """
+    Merges the overlapping observations of each target into its periods of
+    coverage, as `tatc.analysis.aggregate_observations` does, but without the
+    geometry and contributors of each, which take most of its time.
+
+    Args:
+        observations (pandas.DataFrame): The observations (`target_hash`,
+            `start`, and `end`).
+
+    Returns:
+        pandas.DataFrame: The `target_hash`, `start`, and `end` of periods, in
+            order of target and time, and the `revisit` (seconds) of each since
+            the last of its target (NaN for the first).
+    """
+    # (the columns of an empty data frame may have no type)
+    frame = pd.DataFrame(
+        {
+            "target_hash": observations["target_hash"],
+            "start": pd.to_datetime(observations["start"], utc=True),
+            "end": pd.to_datetime(observations["end"], utc=True),
+        }
+    ).sort_values(["target_hash", "start"], kind="stable", ignore_index=True)
+    target = pd.Series(pd.factorize(frame["target_hash"])[0])
+    # a period starts with each target, and with each observation that starts after
+    # all those before it have ended
+    reach = frame["end"].groupby(target).cummax()
+    is_first = target != target.shift()
+    starts = is_first | (frame["start"] > reach.shift())
+    periods = frame[starts].copy()
+    # the last observation of a period is that before the next
+    periods["end"] = reach[starts.shift(-1, fill_value=True)].array
+    revisit = (periods["start"] - periods["end"].shift()).dt.total_seconds()
+    periods["revisit"] = revisit.mask(is_first[starts])
+    return periods.reset_index(drop=True)
+
+
 def total_coverage(  # pylint: disable=too-many-arguments
     observations: gpd.GeoDataFrame,
     points: gpd.GeoDataFrame,
     start: datetime,
     end: datetime,
     settings: ValueSettings,
-    aggregate: Callable[[gpd.GeoDataFrame], gpd.GeoDataFrame],
+    *,
+    select: Optional[Callable[[gpd.GeoDataFrame], pd.DataFrame]] = None,
 ) -> List[Totals]:
     """
     Adds up the coverage of points with every member and without each.
@@ -92,41 +130,50 @@ def total_coverage(  # pylint: disable=too-many-arguments
         start (datetime.datetime): The start of the analysis period.
         end (datetime.datetime): The end of the analysis period.
         settings (ValueSettings): The settings.
-        aggregate (Callable): Aggregates observations (such as into their
-            coincidences), giving a data frame with typed columns even if
-            empty.
+        select (Optional[Callable]): Selects the observations that count among
+            those of some members (such as coincident ones), or `None` for all.
 
     Returns:
         List[Dict[str, List[float]]]: The totals with every member, then those
             without each (in order).
     """
+    targets = points.reset_index(drop=True).assign(
+        target_hash=[hash_geometry(point) for point in points.geometry]
+    )
+    if select is None:
+        # (the other columns are not needed)
+        observations = pd.DataFrame(
+            observations[["satellite", "target_hash", "start", "end"]]
+        )
 
-    def subsets() -> Iterator[gpd.GeoDataFrame]:
-        yield observations
-        for member in settings.members:
-            yield observations[~observations["satellite"].isin(member.satellites)]
-
-    results = []
-    for subset in subsets():
-        aggregated = aggregate(subset)
-        reduced = reduce_observations(aggregated, targets=points).reset_index(drop=True)
-        samples = reduced["samples"].to_numpy()
+    def total(subset: pd.DataFrame) -> Totals:
+        periods = merge_periods(subset if select is None else select(subset))
+        by_target = periods.groupby("target_hash")["revisit"]
+        samples = by_target.size().reindex(targets["target_hash"], fill_value=0)
+        # (to the nanosecond, as `tatc.analysis.reduce_observations`)
+        revisit = pd.to_timedelta(by_target.mean(), unit="s")
+        reduced = targets
         if settings.event_response is not None:
             reduced = compute_observation_response(
-                aggregated, reduced, start, end, settings.event_response.deadline
+                periods, targets, start, end, settings.event_response.deadline
             )
-        results.append(
-            total_metrics(
-                reduced,
-                {
-                    "observed": (samples >= 1).astype(float),
-                    "revisited": (samples >= 2).astype(float),
-                    "revisit": seconds(reduced["revisit"]),
-                },
-                settings,
-            )
+        return total_metrics(
+            reduced,
+            {
+                "observed": (samples >= 1).to_numpy(float),
+                "revisited": (samples >= 2).to_numpy(float),
+                "revisit": seconds(revisit.reindex(targets["target_hash"])),
+            },
+            settings,
         )
-    return results
+
+    return [
+        total(observations),
+        *(
+            total(observations[~observations["satellite"].isin(member.satellites)])
+            for member in settings.members
+        ),
+    ]
 
 
 def combine_totals(parts: List[Totals]) -> ValueMetrics:

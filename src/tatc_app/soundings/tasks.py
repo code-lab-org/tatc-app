@@ -456,9 +456,7 @@ def combine_soundings_task(
         ),
     )
     if options.value is not None:
-        totals = total_coverage(
-            observations, targets, *options.period, options.value, aggregate
-        )
+        totals = total_coverage(observations, targets, *options.period, options.value)
         summary.member_value = summarize_member_value([totals], options.value)
     return to_response_json(
         SoundingAnalysisResult(
