@@ -25,6 +25,7 @@ from ..satellites import is_sounder
 from ..worker import app
 from .colors import assign_colors
 from .schemas import get_display_times
+from .settings import AnalysisSettings
 from .tracks import MemberTrack, OrbitTracks, build_member_track
 
 # maximum swath width (meters) of a footprint drawn as a circle: Cesium
@@ -164,35 +165,40 @@ class Animation(NamedTuple):
     tracks: OrbitTracks
     members: List[str]
     colors: Dict[str, str]
-    tatc_version: str
+
+    @property
+    def fields(self) -> dict:
+        """
+        The fields of an `AnimatedResult`, with the version of TAT-C of this worker.
+        """
+        return {
+            "tracks": self.tracks,
+            "colors": self.colors,
+            "tatc_version": tatc_version,
+        }
 
 
-def combine_animation(
-    results: list, start: str, colors: Optional[Dict[str, str]]
-) -> Animation:
+def combine_animation(results: list, settings: AnalysisSettings) -> Animation:
     """
     Combines the tagged member tracks of parallel tasks, assigning a color
     to each member satellite.
 
     Args:
         results (list): The tagged results of parallel tasks.
-        start (str): ISO 8601 serialized start time (reference time).
-        colors (Optional[Dict[str, str]]): Requested colors by member name.
+        settings (AnalysisSettings): The settings of the analysis.
 
     Returns:
-        Animation: The epoch, orbit tracks, member names, and colors, and the
-            version of TAT-C of this worker.
+        Animation: The epoch, orbit tracks, member names, and colors.
     """
-    epoch = datetime.fromisoformat(start)
     tracks = OrbitTracks.model_validate(
         {
-            "epoch": epoch,
+            "epoch": settings.start,
             "tracks": [json.loads(track) for track in untag(results, "track")],
         }
     )
     members = [track.name for track in tracks.tracks]
     return Animation(
-        epoch, tracks, members, assign_colors(members, colors), tatc_version
+        settings.start, tracks, members, assign_colors(members, settings.member_colors)
     )
 
 

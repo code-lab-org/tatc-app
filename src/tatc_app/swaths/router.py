@@ -5,7 +5,6 @@ region.
 @author: Paul T. Grogan <paul.grogan@asu.edu>
 """
 
-import json
 import logging
 from datetime import timedelta
 from typing import List, Optional, Tuple
@@ -24,7 +23,12 @@ from ..celery.schemas import CeleryTask
 from ..cesium.czml import coincident_packets, swath_packets
 from ..utils.serialization import from_geojson
 from .schemas import SwathAnalysisRequest, SwathAnalysisResult
-from .tasks import WINDOW_STEPS, collect_swath_window_task, combine_swaths_task
+from .tasks import (
+    WINDOW_STEPS,
+    SwathSettings,
+    collect_swath_window_task,
+    combine_swaths_task,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -77,10 +81,17 @@ def enqueue_swath_analysis(
     members = request.get_members()
     serialized = serialize_members(members)
     region = request.get_region()
-    region = None if region is None else json.dumps(mapping(region))
     times = request.get_sample_times()
     difference = (
         None if request.coincidence is None else request.coincidence.max_time_difference
+    )
+    settings = SwathSettings.dump(
+        request,
+        region=None if region is None else mapping(region),
+        display_end=request.get_display_end(),
+        max_time_difference=difference,
+        platform_systems=request.get_platform_systems(),
+        member_systems=request.get_member_systems(),
     )
     # without swath segments or a region, only orbit tracks are needed
     analyzed = request.segment is not None or region is not None
@@ -89,17 +100,9 @@ def enqueue_swath_analysis(
     tasks = [
         collect_swath_window_task.s(
             group,
-            region,
             [time.isoformat() for time in window],
             window_end.isoformat(),
-            request.start.isoformat(),
-            request.end.isoformat(),
-            request.get_display_end().isoformat(),
-            request.step.total_seconds(),
-            None if request.segment is None else request.segment.total_seconds(),
-            request.instrument_index,
-            None if difference is None else difference.total_seconds(),
-            request.get_platform_systems(),
+            settings,
         )
         for window, window_end in (
             _windows(times, request.step, difference) if analyzed else []
@@ -110,14 +113,7 @@ def enqueue_swath_analysis(
         request,
         members,
         tasks,
-        combine_swaths_task.s(
-            region,
-            request.start.isoformat(),
-            request.end.isoformat(),
-            request.get_member_colors(),
-            request.get_member_systems(),
-            request.coincidence is not None,
-        ),
+        combine_swaths_task.s(settings),
         slot,
     )
 

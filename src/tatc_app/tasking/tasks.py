@@ -11,8 +11,8 @@ of the design, to measure its value.
 
 import json
 from dataclasses import dataclass
-from datetime import datetime, timedelta
-from typing import Any, Dict, List, Optional, Tuple
+from datetime import timedelta
+from typing import List, Optional, Tuple
 
 import geopandas as gpd
 import numpy as np
@@ -27,6 +27,7 @@ from tatc.analysis import (
 from tatc.schemas import Agility, GroundStation, Satellite
 
 from ..analysis.schemas import ValuedMember
+from ..analysis.settings import AnalysisSettings
 from ..analysis.summary import (
     MemberKind,
     MemberValueSummary,
@@ -75,15 +76,28 @@ def read_requests(requests: str) -> gpd.GeoDataFrame:
     return unpack_frame(requests)
 
 
+class TaskingSettings(AnalysisSettings):
+    """
+    Settings of a tasking analysis.
+    """
+
+    agility: Agility
+    # the time to image a target
+    dwell: timedelta
+    # the order in which to schedule requests
+    order: str
+    # the most images of each satellite in each orbit, or `None` for no limit
+    max_images_per_orbit: Optional[int] = None
+    # by which satellites receive requests and deliver images (none if not analyzed)
+    stations: List[GroundStation]
+    # the time from the onset of a request until it may be sent
+    command_delay: timedelta
+    # the members whose value to measure, if requested
+    valued: Optional[List[ValuedMember]] = None
+
+
 @app.task
-def collect_opportunities_task(  # pylint: disable=too-many-arguments
-    requests: str,
-    satellite: str,
-    stations: List[str],
-    start: str,
-    end: str,
-    command_delay: float,
-) -> list:
+def collect_opportunities_task(requests: str, satellite: str, settings: dict) -> list:
     """
     Task to collect the opportunities of a satellite to image requested targets,
     and its contacts with ground stations.
@@ -91,26 +105,17 @@ def collect_opportunities_task(  # pylint: disable=too-many-arguments
     Args:
         requests (str): Packed requests.
         satellite (str): JSON serialized :class:`tatc.schemas.Satellite` object.
-        stations (List[str]): JSON serialized :class:`tatc.schemas.GroundStation`
-            objects, by which it receives requests, or none if it knows of them.
-        start (str): ISO 8601 serialized start time.
-        end (str): ISO 8601 serialized end time.
-        command_delay (float): Time (seconds) from the onset of a request until
-            it may be sent.
+        settings (dict): JSON serialized `TaskingSettings`.
 
     Returns:
         list: Tagged packed opportunities (`opportunity`) and, with
             ground stations, contacts (`contact`).
     """
+    options = TaskingSettings.model_validate(settings)
     imager = Satellite.model_validate_json(satellite)
-    period = (datetime.fromisoformat(start), datetime.fromisoformat(end))
     contacts = None
-    if stations:
-        contacts = collect_downlinks(
-            [GroundStation.model_validate_json(station) for station in stations],
-            imager,
-            *period,
-        )
+    if options.stations:
+        contacts = collect_downlinks(options.stations, imager, *options.period)
     frame = read_requests(requests)
     if contacts is not None and contacts.empty:
         # it receives no request (and the library takes no empty uplinks)
@@ -120,10 +125,10 @@ def collect_opportunities_task(  # pylint: disable=too-many-arguments
     opportunities = collect_imaging_opportunities(
         imager,
         frame,
-        *period,
+        *options.period,
         instrument_index=None,
         uplinks=uplinks,
-        command_delay=timedelta(seconds=command_delay),
+        command_delay=options.command_delay,
     )
     results = [tag("opportunity", pack_frame(opportunities))]
     if contacts is not None:
@@ -260,12 +265,8 @@ class TaskingScheduler:
 
     requests: gpd.GeoDataFrame
     """The requests (see `read_requests`)."""
-    period: Tuple[datetime, datetime]
-    """The start and end of the analysis."""
-    options: Dict[str, Any]
-    """The options of `tatc.analysis.schedule_tasks`."""
-    command_delay: timedelta
-    """The time from the onset of a request until it may be sent."""
+    settings: TaskingSettings
+    """The settings."""
 
     @property
     def onsets(self) -> pd.Series:
@@ -273,7 +274,7 @@ class TaskingScheduler:
         The times from which requests wait: a request may begin before the
         period, but nothing is analyzed until then.
         """
-        opens = pd.Timestamp(self.period[0]).tz_convert("UTC")
+        opens = pd.Timestamp(self.settings.start).tz_convert("UTC")
         return self.requests["onset"].fillna(opens).clip(lower=opens)
 
     def delay(
@@ -290,7 +291,7 @@ class TaskingScheduler:
             opportunities["satellite"].to_numpy(),
             self.onsets.loc[opportunities["request"]].array,
             contacts,
-            delay=self.command_delay,
+            delay=self.settings.command_delay,
         )
         # (never, if `NaT`)
         start = np.maximum(opportunities["start"].array, commanded.array)
@@ -318,17 +319,21 @@ class TaskingScheduler:
                 The requests, with the number of `opportunities` and `status` of
                 each, the images, and their summary.
         """
+        settings = self.settings
         images = schedule_tasks(
             members,
             self.requests,
-            *self.period,
+            *settings.period,
             opportunities=opportunities,
             instrument_index=None,
-            **self.options,
+            agility=settings.agility,
+            dwell=settings.dwell,
+            order=settings.order,
+            max_images_per_orbit=settings.max_images_per_orbit,
         ).observations
         onsets = self.onsets
         if contacts is not None:
-            images = _deliver(images, contacts, onsets, self.command_delay)
+            images = _deliver(images, contacts, onsets, settings.command_delay)
         index = self.requests.index
         counts = opportunities["request"].value_counts()
         counts = counts.reindex(index, fill_value=0).astype(int)
@@ -350,7 +355,7 @@ class TaskingScheduler:
             images,
             opportunities,
             members,
-            (self.period[1] - self.period[0]).total_seconds(),
+            (settings.end - settings.start).total_seconds(),
         )
         return requests, images, summary
 
@@ -425,20 +430,8 @@ def _to_images(images: gpd.GeoDataFrame) -> List[Image]:
 
 
 @app.task
-def schedule_tasks_task(  # pylint: disable=too-many-arguments,too-many-locals
-    results: list,
-    requests: str,
-    satellites: List[str],
-    start: str,
-    end: str,
-    agility: str,
-    dwell: float,
-    order: str,
-    max_images_per_orbit: Optional[int],
-    stations: List[str],
-    command_delay: float,
-    colors: Dict[str, str],
-    valued: Optional[List[dict]] = None,
+def schedule_tasks_task(
+    results: list, requests: str, satellites: List[str], settings: dict
 ) -> str:
     """
     Task to schedule the images of requested targets by satellites, from their
@@ -449,34 +442,20 @@ def schedule_tasks_task(  # pylint: disable=too-many-arguments,too-many-locals
         requests (str): Packed requests.
         satellites (List[str]): JSON serialized :class:`tatc.schemas.Satellite`
             objects.
-        start (str): ISO 8601 serialized start time (reference time).
-        end (str): ISO 8601 serialized end time.
-        agility (str): JSON serialized :class:`tatc.schemas.Agility` object.
-        dwell (float): Time (seconds) to image a target.
-        order (str): The order in which to schedule requests.
-        max_images_per_orbit (Optional[int]): The most images of each satellite
-            in each orbit, or `None` for no limit.
-        stations (List[str]): JSON serialized :class:`tatc.schemas.GroundStation`
-            objects by which satellites receive requests and deliver images.
-        command_delay (float): Time (seconds) from the onset of a request until
-            it may be sent.
-        colors (Dict[str, str]): Display colors by member satellite name.
-        valued (Optional[List[dict]]): JSON serialized `ValuedMember` objects
-            whose value to measure, or `None`.
+        settings (dict): JSON serialized `TaskingSettings`.
 
     Returns:
         str: JSON serialized `TaskingAnalysisResult`.
     """
-    animation = combine_animation(results, start, colors)
-    period = (animation.epoch, datetime.fromisoformat(end))
+    options = TaskingSettings.model_validate(settings)
+    animation = combine_animation(results, options)
     members = deserialize_members(satellites)
     opportunities = concat(
         unpack_frame(data, empty_frame(OPPORTUNITY_COLUMNS, WINDOW_TIMES))
         for data in untag(results, "opportunity")
     )
-    receivers = [GroundStation.model_validate_json(station) for station in stations]
     contacts = None
-    if receivers:
+    if options.stations:
         contacts = concat(
             unpack_frame(
                 data,
@@ -486,23 +465,13 @@ def schedule_tasks_task(  # pylint: disable=too-many-arguments,too-many-locals
             )
             for data in untag(results, "contact")
         )
-    scheduler = TaskingScheduler(
-        read_requests(requests),
-        period,
-        {
-            "agility": Agility.model_validate_json(agility),
-            "dwell": timedelta(seconds=dwell),
-            "order": order,
-            "max_images_per_orbit": max_images_per_orbit,
-        },
-        timedelta(seconds=command_delay),
-    )
+    scheduler = TaskingScheduler(read_requests(requests), options)
     frame, images, summary = scheduler.schedule(members, opportunities, contacts)
-    if valued is not None:
+    if options.valued is not None:
         summary.member_value = value_members(
             scheduler,
             summary,
-            [ValuedMember.model_validate(member) for member in valued],
+            options.valued,
             members,
             opportunities,
             contacts,
@@ -530,21 +499,19 @@ def schedule_tasks_task(  # pylint: disable=too-many-arguments,too-many-locals
             images=_to_images(images),
             timeline=build(images),
             opportunities=build(opportunities),
-            stations=receivers,
+            stations=options.stations,
             contacts=(
                 None
                 if contacts is None
                 else build_timeline(
                     contacts,
                     animation.epoch,
-                    [station.name for station in receivers],
+                    [station.name for station in options.stations],
                     animation.members,
                     "ground_station",
                 )
             ),
             summary=summary,
-            tracks=animation.tracks,
-            colors=animation.colors,
-            tatc_version=animation.tatc_version,
+            **animation.fields,
         )
     )

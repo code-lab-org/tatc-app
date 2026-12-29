@@ -10,7 +10,7 @@ analysis (see `coverage.tasks.compute_coverage`).
 """
 
 from datetime import datetime, timedelta
-from typing import Dict, List, Optional
+from typing import List, Tuple
 
 import geopandas as gpd
 import numpy as np
@@ -27,13 +27,10 @@ from tatc.constants import EARTH_MEAN_RADIUS
 from tatc.schemas import LimbSounder, OccultationReceiver, Satellite
 
 from .. import limits
-from ..analysis.schemas import EventResponseOptions
-from ..analysis.summary import Weighting
 from ..analysis.tasks import combine_animation, tag, untag
 from ..analysis.timeline import seconds_since
-from ..analysis.value import ValueSettings, summarize_member_value, total_coverage
-from ..coverage.schemas import SufficiencyOptions
-from ..coverage.tasks import aggregate, compute_coverage
+from ..analysis.value import summarize_member_value, total_coverage
+from ..coverage.tasks import CoverageSettings, aggregate, compute_coverage
 from ..utils.serialization import empty_frame, to_response_json, unpack_frame
 from ..worker import app
 from .schemas import (
@@ -77,6 +74,19 @@ OBSERVATION_COLUMNS = [
     "end",
     "geometry",
 ]
+
+
+class SoundingSettings(CoverageSettings):
+    """
+    Settings of an analysis of soundings.
+    """
+
+    # the instruments analyzed
+    sources: List[SoundingSource]
+    # the distance (meters) from a point within which a sounding observes it
+    radius: float
+    # the time step of reflections
+    reflection_step: timedelta
 
 
 def collect_soundings(  # pylint: disable=too-many-arguments
@@ -154,15 +164,8 @@ def collect_soundings(  # pylint: disable=too-many-arguments
 
 
 @app.task
-def collect_soundings_task(  # pylint: disable=too-many-arguments
-    satellite: str,
-    index: int,
-    source: int,
-    start: str,
-    end: str,
-    window_start: str,
-    window_end: str,
-    reflection_step: float,
+def collect_soundings_task(
+    satellite: str, source: int, index: int, window: Tuple[str, str], settings: dict
 ) -> dict:
     """
     Task to collect the soundings of an instrument of a satellite over a window
@@ -170,27 +173,23 @@ def collect_soundings_task(  # pylint: disable=too-many-arguments
 
     Args:
         satellite (str): JSON serialized :class:`tatc.schemas.Satellite` object.
-        index (int): The index of the instrument.
         source (int): The index of the instrument among those analyzed.
-        start (str): ISO 8601 serialized start of the analysis period.
-        end (str): ISO 8601 serialized end of the analysis period.
-        window_start (str): ISO 8601 serialized start of the window.
-        window_end (str): ISO 8601 serialized end of the window.
-        reflection_step (float): The time step (seconds) of reflections.
+        index (int): The index of the instrument of the satellite.
+        window (Tuple[str, str]): ISO 8601 serialized start and end of the window.
+        settings (dict): JSON serialized `SoundingSettings`.
 
     Returns:
         dict: Tagged (`sounding`) lists of the values of each column of
             `SOUNDING_COLUMNS`, with transmitters by name.
     """
-    epoch = datetime.fromisoformat(start)
+    options = SoundingSettings.model_validate(settings)
+    epoch = options.start
     soundings = collect_soundings(
         Satellite.model_validate_json(satellite),
         index,
-        epoch,
-        datetime.fromisoformat(end),
-        datetime.fromisoformat(window_start),
-        datetime.fromisoformat(window_end),
-        timedelta(seconds=reflection_step),
+        *options.period,
+        *(datetime.fromisoformat(time) for time in window),
+        options.reflection_step,
     )
     return tag(
         "sounding",
@@ -410,19 +409,8 @@ def _add_counts(coverage: dict, observations: gpd.GeoDataFrame) -> None:
 
 
 @app.task
-def combine_soundings_task(  # pylint: disable=too-many-arguments,too-many-locals
-    results: list,
-    sources: List[dict],
-    points: str,
-    cells: str,
-    start: str,
-    end: str,
-    radius: float,
-    colors: Dict[str, str],
-    weighting: str,
-    sufficiency: Optional[dict] = None,
-    event_response: Optional[dict] = None,
-    value: Optional[dict] = None,
+def combine_soundings_task(
+    results: list, points: str, cells: str, settings: dict
 ) -> str:
     """
     Task to combine the soundings of instruments, and compute how they cover
@@ -430,29 +418,16 @@ def combine_soundings_task(  # pylint: disable=too-many-arguments,too-many-local
 
     Args:
         results (list): Tagged results of parallel tasks.
-        sources (List[dict]): JSON serialized `SoundingSource` of each instrument.
         points (str): Packed points.
         cells (str): Packed cells.
-        start (str): ISO 8601 serialized start time (reference time).
-        end (str): ISO 8601 serialized end time.
-        radius (float): The distance (meters) from a point within which a
-            sounding observes it.
-        colors (Dict[str, str]): Display colors by member satellite name.
-        weighting (str): The weighting of points in the summary (see
-            `Weighting`).
-        sufficiency (Optional[dict]): JSON serialized `SufficiencyOptions`, or
-            `None` to skip sampling sufficiency.
-        event_response (Optional[dict]): JSON serialized `EventResponseOptions`,
-            or `None` to skip event response.
-        value (Optional[dict]): JSON serialized `ValueSettings` to measure the
-            value of members, or `None`.
+        settings (dict): JSON serialized `SoundingSettings`.
 
     Returns:
         str: JSON serialized `SoundingAnalysisResult`.
     """
-    animation = combine_animation(results, start, colors)
-    period = (animation.epoch, datetime.fromisoformat(end))
-    instruments = [SoundingSource.model_validate(source) for source in sources]
+    options = SoundingSettings.model_validate(settings)
+    animation = combine_animation(results, options)
+    instruments = options.sources
     parts = untag(results, "sounding")
     soundings = pd.DataFrame(
         {
@@ -464,25 +439,10 @@ def combine_soundings_task(  # pylint: disable=too-many-arguments,too-many-local
     targets = unpack_frame(points, empty_frame(["point_id"]))
     regions = unpack_frame(cells, empty_frame(["cell_id"]))
     observations = observe_points(
-        targets, soundings, instruments, radius, animation.epoch
+        targets, soundings, instruments, options.radius, animation.epoch
     )
     coverage = compute_coverage(
-        aggregate(observations),
-        targets,
-        regions,
-        *period,
-        animation.members,
-        Weighting(weighting),
-        (
-            None
-            if sufficiency is None
-            else SufficiencyOptions.model_validate(sufficiency)
-        ),
-        event_response=(
-            None
-            if event_response is None
-            else EventResponseOptions.model_validate(event_response)
-        ),
+        aggregate(observations), targets, regions, animation.members, options
     )
     _add_counts(coverage, observations)
     summary = SoundingSummary(
@@ -491,16 +451,15 @@ def combine_soundings_task(  # pylint: disable=too-many-arguments,too-many-local
             soundings,
             instruments,
             find_in_region(soundings, regions),
-            radius,
-            *period,
+            options.radius,
+            *options.period,
         ),
     )
-    if value is not None:
-        settings = ValueSettings.model_validate(value)
-        summary.member_value = summarize_member_value(
-            [total_coverage(observations, targets, *period, settings, aggregate)],
-            settings,
+    if options.value is not None:
+        totals = total_coverage(
+            observations, targets, *options.period, options.value, aggregate
         )
+        summary.member_value = summarize_member_value([totals], options.value)
     return to_response_json(
         SoundingAnalysisResult(
             **coverage,
@@ -517,8 +476,6 @@ def combine_soundings_task(  # pylint: disable=too-many-arguments,too-many-local
                     for column in ("source", "time", "longitude", "latitude", "rising")
                 },
             ),
-            tracks=animation.tracks,
-            colors=animation.colors,
-            tatc_version=animation.tatc_version,
+            **animation.fields,
         )
     )

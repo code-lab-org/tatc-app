@@ -20,7 +20,11 @@ from ..cesium.czml import link_packets, site_packets
 from ..generation.utils import resolve_points
 from ..utils.serialization import pack_frame
 from .schemas import OverflightAnalysisRequest, OverflightAnalysisResult
-from .tasks import collect_observations_task, combine_overflights_task
+from .tasks import (
+    OverflightSettings,
+    collect_observations_task,
+    combine_overflights_task,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -43,26 +47,16 @@ def enqueue_overflight_analysis(
         CeleryTask: Queued task.
     """
     members = request.get_members()
-    points_json = pack_frame(resolve_points(request.points))
+    points = pack_frame(resolve_points(request.points))
+    settings = OverflightSettings.dump(request)
     return enqueue_analysis(
         request,
         members,
         [
-            collect_observations_task.s(
-                points_json,
-                member,
-                request.instrument_index,
-                request.start.isoformat(),
-                request.end.isoformat(),
-                request.omit_solar,
-            )
+            collect_observations_task.s(points, member, settings)
             for member in serialize_members(members)
         ],
-        combine_overflights_task.s(
-            points_json,
-            request.start.isoformat(),
-            request.get_member_colors(),
-        ),
+        combine_overflights_task.s(points, settings),
         slot,
     )
 

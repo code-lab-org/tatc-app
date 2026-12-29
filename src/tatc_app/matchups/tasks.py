@@ -10,7 +10,7 @@ them by platform, network, and satellite.
 
 import json
 from datetime import datetime, timedelta
-from typing import Dict, List, Optional
+from typing import List, Optional, Tuple
 
 import geopandas as gpd
 import numpy as np
@@ -20,6 +20,7 @@ from tatc.analysis import collect_observations, collect_region_observations
 from tatc.utils.geometry import hash_geometry
 
 from ..analysis.schemas import ValuedMember
+from ..analysis.settings import AnalysisSettings
 from ..analysis.summary import MemberValueSummary, ValueMetrics, summarize_values
 from ..analysis.tasks import combine_animation, deserialize_members, tag, untag
 from ..analysis.value import build_member_value
@@ -322,14 +323,23 @@ def _match_passes(
     return matchups
 
 
+class MatchupSettings(AnalysisSettings):
+    """
+    Settings of a matchup analysis.
+    """
+
+    # the name and kind of each network, and of other sites and radars
+    groups: List[Tuple[str, str]]
+    flights: List[Flight]
+    # the greatest time difference from an aircraft
+    max_time_difference: timedelta
+    # the members whose value to measure, if requested
+    valued: Optional[List[ValuedMember]] = None
+
+
 @app.task
-def collect_flight_matchups_task(  # pylint: disable=too-many-arguments
-    index: int,
-    flight: str,
-    satellites: List[str],
-    start: str,
-    end: str,
-    max_time_difference: float,
+def collect_flight_matchups_task(
+    index: int, satellites: List[str], settings: dict
 ) -> dict:
     """
     Task to collect the matchups of satellites with a flight: their observations
@@ -337,19 +347,17 @@ def collect_flight_matchups_task(  # pylint: disable=too-many-arguments
 
     Args:
         index (int): The index of the flight.
-        flight (str): JSON serialized `Flight`.
         satellites (List[str]): JSON serialized :class:`tatc.schemas.Satellite`
             objects.
-        start (str): ISO 8601 serialized start time (reference time).
-        end (str): ISO 8601 serialized end time.
-        max_time_difference (float): The greatest time difference (seconds).
+        settings (dict): JSON serialized `MatchupSettings`.
 
     Returns:
         dict: Tagged (`flight`) index of the flight and its matchups.
     """
-    epoch = datetime.fromisoformat(start)
-    difference = timedelta(seconds=max_time_difference)
-    path = sample_path(Flight.model_validate_json(flight), epoch)
+    options = MatchupSettings.model_validate(settings)
+    epoch, end = options.period
+    difference = options.max_time_difference
+    path = sample_path(options.flights[index], epoch)
     places = gpd.GeoSeries.from_xy(path["longitude"], path["latitude"], crs="EPSG:4326")
     # (a flight may pass a place more than once)
     samples = pd.DataFrame(
@@ -364,7 +372,7 @@ def collect_flight_matchups_task(  # pylint: disable=too-many-arguments
         deserialize_members(satellites),
         max(epoch, epoch + timedelta(seconds=path["time"].iloc[0]) - difference),
         min(
-            datetime.fromisoformat(end),
+            end,
             epoch + timedelta(seconds=path["time"].iloc[-1]) + difference,
         ),
         instrument_index=None,
@@ -380,7 +388,7 @@ def collect_flight_matchups_task(  # pylint: disable=too-many-arguments
         ),
         0,
     )
-    observed = observed.assign(gap=gap)[gap <= max_time_difference]
+    observed = observed.assign(gap=gap)[gap <= difference.total_seconds()]
     matchups = _match_passes(observed.reset_index(drop=True), path, epoch)
     for matchup in matchups:
         for key in ("start", "end", "flight_start", "flight_end"):
@@ -720,17 +728,8 @@ def _build_timeline(
 
 
 @app.task
-def combine_matchups_task(  # pylint: disable=too-many-arguments,too-many-locals
-    results: list,
-    points: str,
-    coverage: str,
-    groups: List[list],
-    flights: List[str],
-    start: str,
-    end: str,
-    max_time_difference: float,
-    colors: Dict[str, str],
-    valued: Optional[List[dict]] = None,
+def combine_matchups_task(  # pylint: disable=too-many-locals
+    results: list, points: str, coverage: str, settings: dict
 ) -> str:
     """
     Task to combine the matchups of satellites with sites, radars, and flights.
@@ -739,28 +738,20 @@ def combine_matchups_task(  # pylint: disable=too-many-arguments,too-many-locals
         results (list): Tagged results of parallel tasks.
         points (str): Packed sites, followed by radars.
         coverage (str): Packed coverage of radars.
-        groups (List[list]): The name and kind of each network, and of other
-            sites and radars.
-        flights (List[str]): JSON serialized `Flight` objects.
-        start (str): ISO 8601 serialized start time (reference time).
-        end (str): ISO 8601 serialized end time.
-        max_time_difference (float): The greatest time difference (seconds) from
-            an aircraft.
-        colors (Dict[str, str]): Display colors by member satellite name.
-        valued (Optional[List[dict]]): JSON serialized `ValuedMember` objects
-            whose value to measure, or `None`.
+        settings (dict): JSON serialized `MatchupSettings`.
 
     Returns:
         str: JSON serialized `MatchupAnalysisResult`.
     """
-    animation = combine_animation(results, start, colors)
+    options = MatchupSettings.model_validate(settings)
+    animation = combine_animation(results, options)
     matchups = _load_matchups(results)
     areas = unpack_frame(coverage, empty_frame(["platform"]))
     frame = summarize_platforms(
         unpack_frame(points, empty_frame(["name", "station", "group", "kind"])),
         matchups,
     )
-    routes = [Flight.model_validate_json(flight) for flight in flights]
+    routes = options.flights
     passes = [[] for _ in routes]
     for data in untag(results, "flight"):
         passes[data["index"]] += data["matchups"]
@@ -782,20 +773,19 @@ def combine_matchups_task(  # pylint: disable=too-many-arguments,too-many-locals
             for key in ("name", "matchups", "interval")
         },
     ).drop(columns="platform")
-    duration = (datetime.fromisoformat(end) - animation.epoch).total_seconds()
     summary = summarize_matchups(
         frame,
         matchups,
         paths,
-        [tuple(group) for group in groups],
+        options.groups,
         animation.members,
         int((frame["kind"] == PlatformKind.radar.value).sum()) - labels.nunique(),
-        duration,
+        (options.end - options.start).total_seconds(),
     )
-    if valued is not None:
+    if options.valued is not None:
         summary.member_value = value_members(
             summary,
-            [ValuedMember.model_validate(member) for member in valued],
+            options.valued,
             frame,
             matchups,
             paths,
@@ -812,10 +802,8 @@ def combine_matchups_task(  # pylint: disable=too-many-arguments,too-many-locals
                 matchups, animation.epoch, len(frame), animation.members
             ),
             flights=paths,
-            max_time_difference=max_time_difference,
+            max_time_difference=options.max_time_difference.total_seconds(),
             summary=summary,
-            tracks=animation.tracks,
-            colors=animation.colors,
-            tatc_version=animation.tatc_version,
+            **animation.fields,
         )
     )

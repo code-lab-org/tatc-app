@@ -17,6 +17,7 @@ from tatc.analysis import (
 )
 from tatc.schemas import Satellite
 
+from ..analysis.settings import AnalysisSettings
 from ..analysis.tasks import combine_animation, tag, untag
 from ..analysis.timeline import build_timeline
 from ..utils.serialization import (
@@ -30,36 +31,37 @@ from ..worker import app
 from .schemas import OverflightAnalysisResult
 
 
+class OverflightSettings(AnalysisSettings):
+    """
+    Settings of an overflight analysis.
+    """
+
+    # the instrument, or `None` for all
+    instrument_index: Optional[int] = None
+    # whether solar angles can be omitted to improve computation speed
+    omit_solar: bool
+
+
 @app.task
-def collect_observations_task(
-    points: str,
-    satellite: str,
-    instrument_index: Optional[int],
-    start: str,
-    end: str,
-    omit_solar: bool,
-) -> dict:
+def collect_observations_task(points: str, satellite: str, settings: dict) -> dict:
     """
     Task to collect observations of points by one satellite.
 
     Args:
         points (str): Packed points.
         satellite (str): JSON serialized :class:`tatc.schemas.Satellite` object.
-        instrument_index (Optional[int]): Instrument index, or `None` for all.
-        start (str): ISO 8601 serialized start time.
-        end (str): ISO 8601 serialized end time.
-        omit_solar (bool): `True`, if solar angles can be omitted to improve computation speed.
+        settings (dict): JSON serialized `OverflightSettings`.
 
     Returns:
         dict: Tagged (`obs`) packed observations.
     """
+    options = OverflightSettings.model_validate(settings)
     results = collect_observations(
         unpack_frame(points),
         Satellite.model_validate_json(satellite),
-        datetime.fromisoformat(start),
-        datetime.fromisoformat(end),
-        instrument_index,
-        omit_solar,
+        *options.period,
+        options.instrument_index,
+        options.omit_solar,
     )
     return tag("obs", pack_frame(results))
 
@@ -104,30 +106,25 @@ def compute_overflights(
 
 
 @app.task
-def combine_overflights_task(
-    results: list, points: str, start: str, colors: dict
-) -> str:
+def combine_overflights_task(results: list, points: str, settings: dict) -> str:
     """
     Task to combine observations of points by member satellites.
 
     Args:
         results (list): Tagged results of parallel tasks.
         points (str): Packed points.
-        start (str): ISO 8601 serialized start time (reference time).
-        colors (dict): Display colors by member satellite name.
+        settings (dict): JSON serialized `OverflightSettings`.
 
     Returns:
         str: JSON serialized `OverflightAnalysisResult`.
     """
-    animation = combine_animation(results, start, colors)
+    animation = combine_animation(results, OverflightSettings.model_validate(settings))
     observations = concat(unpack_frame(data) for data in untag(results, "obs"))
     return to_response_json(
         OverflightAnalysisResult(
             **compute_overflights(
                 observations, unpack_frame(points), animation.epoch, animation.members
             ),
-            tracks=animation.tracks,
-            colors=animation.colors,
-            tatc_version=animation.tatc_version,
+            **animation.fields,
         )
     )

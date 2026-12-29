@@ -5,71 +5,25 @@ Router specifications for coverage analysis endpoints.
 """
 
 import logging
-from typing import Optional
 
-import geopandas as gpd
-from celery.canvas import Signature
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel
 
 from ..analysis.endpoints import (
     add_result_routes,
     chunk,
-    dump_value_settings,
     enqueue_analysis,
     serialize_members,
 )
-from ..analysis.summary import get_weighting
 from ..celery.quota import TaskSlot, analysis_slot
 from ..celery.schemas import CeleryTask
 from ..generation.utils import resolve_cells, resolve_points
 from ..utils.serialization import pack_frame
 from .schemas import CoverageAnalysisRequest, CoverageAnalysisResult
-from .tasks import collect_coverage_task, combine_coverage_task
+from .tasks import CoverageSettings, collect_coverage_task, combine_coverage_task
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
-
-
-def _dump(options: Optional[BaseModel]) -> Optional[dict]:
-    return None if options is None else options.model_dump(mode="json")
-
-
-def combine_coverage_signature(
-    request: CoverageAnalysisRequest,
-    points: gpd.GeoDataFrame,
-    cells: gpd.GeoDataFrame,
-    sized: bool,
-) -> Signature:
-    """
-    Builds the signature of the task that combines the observations of
-    chunks of points into coverage statistics (see
-    `tasks.combine_coverage_task`), of a coverage analysis or of analyses
-    combined as one (such as coincidence analyses).
-
-    Args:
-        request (CoverageAnalysisRequest): The analysis request.
-        points (geopandas.GeoDataFrame): The points.
-        cells (geopandas.GeoDataFrame): The cells.
-        sized (bool): Whether the chunk tasks give the sample sizes of
-            points (as requested by `request.sample_size`).
-
-    Returns:
-        celery.canvas.Signature: The task signature.
-    """
-    return combine_coverage_task.s(
-        pack_frame(points),
-        pack_frame(cells),
-        request.start.isoformat(),
-        request.end.isoformat(),
-        request.get_member_colors(),
-        get_weighting(request.points).value,
-        sufficiency=_dump(request.sufficiency),
-        sample_size=_dump(request.sample_size) if sized else None,
-        event_response=_dump(request.event_response),
-        value=dump_value_settings(request),
-    )
 
 
 @router.post("/coverage", response_model=CeleryTask)
@@ -91,21 +45,15 @@ def enqueue_coverage_analysis(
     serialized = serialize_members(members)
     points = resolve_points(request.points)
     cells = resolve_cells(request.cells)
+    settings = CoverageSettings.dump(request)
     return enqueue_analysis(
         request,
         members,
         [
-            collect_coverage_task.s(
-                pack_frame(points_chunk),
-                serialized,
-                request.start.isoformat(),
-                request.end.isoformat(),
-                sample_size=_dump(request.sample_size),
-                value=dump_value_settings(request),
-            )
+            collect_coverage_task.s(pack_frame(points_chunk), serialized, settings)
             for points_chunk in chunk(points)
         ],
-        combine_coverage_signature(request, points, cells, sized=True),
+        combine_coverage_task.s(pack_frame(points), pack_frame(cells), settings),
         slot,
     )
 

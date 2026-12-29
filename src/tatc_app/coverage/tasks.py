@@ -27,10 +27,9 @@ from ..analysis.sample_sizes import (
     size_observations,
     summarize_point_sizes,
 )
-from ..analysis.schemas import EventResponseOptions
+from ..analysis.settings import PointsSettings
 from ..analysis.sufficiency import compute_sufficiency, grid_sufficiency
 from ..analysis.summary import (
-    Weighting,
     summarize_coverage,
     summarize_response,
     summarize_sample_sizes,
@@ -44,7 +43,7 @@ from ..analysis.tasks import (
     untag,
 )
 from ..analysis.timeline import build_timeline
-from ..analysis.value import ValueSettings, summarize_member_value, total_coverage
+from ..analysis.value import summarize_member_value, total_coverage
 from ..utils.serialization import (
     concat,
     empty_frame,
@@ -67,6 +66,15 @@ OBSERVATION_COLUMNS = [
     "revisit",
     "geometry",
 ]
+
+
+class CoverageSettings(PointsSettings):
+    """
+    Settings of a coverage analysis.
+    """
+
+    sufficiency: Optional[SufficiencyOptions] = None
+    sample_size: Optional[SampleSizeOptions] = None
 
 
 class SizedObservations(NamedTuple):
@@ -134,26 +142,14 @@ def collect_sized_observations(
 
 
 @app.task
-def collect_coverage_task(
-    points: str,
-    satellites: list,
-    start: str,
-    end: str,
-    sample_size: Optional[dict] = None,
-    value: Optional[dict] = None,
-) -> list:
+def collect_coverage_task(points: str, satellites: list, settings: dict) -> list:
     """
     Task to collect and aggregate observations of a chunk of points.
 
     Args:
         points (str): Packed points.
         satellites (list): List of JSON serialized :class:`tatc.schemas.Satellite` objects.
-        start (str): ISO 8601 serialized start time.
-        end (str): ISO 8601 serialized end time.
-        sample_size (Optional[dict]): JSON serialized `SampleSizeOptions`, or
-            `None` not to size samples.
-        value (Optional[dict]): JSON serialized `ValueSettings` to measure
-            the value of members, or `None`.
+        settings (dict): JSON serialized `CoverageSettings`.
 
     Returns:
         list: Tagged (`obs`) packed aggregated observations, and,
@@ -161,40 +157,29 @@ def collect_coverage_task(
             observed points, and, if measured, tagged (`value`) totals with
             every member and without each (see `value.total_coverage`).
     """
-    options = (
-        None if sample_size is None else SampleSizeOptions.model_validate(sample_size)
-    )
+    options = CoverageSettings.model_validate(settings)
     targets = unpack_frame(points)
-    period = (datetime.fromisoformat(start), datetime.fromisoformat(end))
     observations, sizes = collect_sized_observations(
-        targets, deserialize_members(satellites), *period, options
+        targets, deserialize_members(satellites), *options.period, options.sample_size
     )
     results = [tag("obs", pack_frame(aggregate(observations)))]
     if sizes is not None:
         results.append(tag("size", sizes.to_json(orient="records")))
-    if value is not None:
-        settings = ValueSettings.model_validate(value)
-        results.append(
-            tag(
-                "value",
-                total_coverage(observations, targets, *period, settings, aggregate),
-            )
+    if options.value is not None:
+        totals = total_coverage(
+            observations, targets, *options.period, options.value, aggregate
         )
+        results.append(tag("value", totals))
     return results
 
 
-def compute_coverage(  # pylint: disable=too-many-arguments
+def compute_coverage(
     observations: gpd.GeoDataFrame,
     points: gpd.GeoDataFrame,
     cells: gpd.GeoDataFrame,
-    epoch: datetime,
-    end: datetime,
     members: List[str],
-    weighting: Weighting,
-    sufficiency: Optional[SufficiencyOptions] = None,
-    sample_size: Optional[SampleSizeOptions] = None,
+    settings: CoverageSettings,
     sizes: Optional[pd.DataFrame] = None,
-    event_response: Optional[EventResponseOptions] = None,
 ) -> dict:
     """
     Reduces aggregated observations to coverage statistics of points and
@@ -204,24 +189,18 @@ def compute_coverage(  # pylint: disable=too-many-arguments
         observations (geopandas.GeoDataFrame): The aggregated observations.
         points (geopandas.GeoDataFrame): The points.
         cells (geopandas.GeoDataFrame): The cells.
-        epoch (datetime.datetime): The reference time (the start of the
-            analysis period).
-        end (datetime.datetime): The end of the analysis period.
         members (List[str]): The member satellite names.
-        weighting (Weighting): The weighting of points in the summary.
-        sufficiency (Optional[SufficiencyOptions]): Options to also assess
-            the sampling sufficiency of points and cells, or `None`.
-        sample_size (Optional[SampleSizeOptions]): Options of the ground
-            sample sizes of points and cells, or `None` (without sizes).
+        settings (CoverageSettings): The settings, with what else to assess.
         sizes (Optional[pandas.DataFrame]): The sample sizes of the observed
             points (see `sample_sizes.summarize_point_sizes`), if sized.
-        event_response (Optional[EventResponseOptions]): Options to also
-            assess the event response of points and cells, or `None`.
 
     Returns:
         dict: The `points`, `cells`, `timeline`, `cell_targets`, and
             `summary`.
     """
+    epoch, end = settings.period
+    weighting = settings.weighting
+    sufficiency, sample_size = settings.sufficiency, settings.sample_size
     reduced = reduce_observations(observations, targets=points).reset_index(drop=True)
     gridded = grid_observations(reduced, cells)
     timeline = build_timeline(
@@ -261,8 +240,8 @@ def compute_coverage(  # pylint: disable=too-many-arguments
         summary.sample_size = summarize_sample_sizes(
             reduced, weighting, sample_size.max_sample_size
         )
-    if event_response is not None:
-        deadline = event_response.deadline
+    if settings.event_response is not None:
+        deadline = settings.event_response.deadline
         reduced = compute_observation_response(
             observations, reduced, epoch, end, deadline
         )
@@ -279,45 +258,25 @@ def compute_coverage(  # pylint: disable=too-many-arguments
 
 @app.task
 def combine_coverage_task(
-    results: list,
-    points: str,
-    cells: str,
-    start: str,
-    end: str,
-    colors: dict,
-    weighting: str,
-    sufficiency: Optional[dict] = None,
-    sample_size: Optional[dict] = None,
-    event_response: Optional[dict] = None,
-    value: Optional[dict] = None,
+    results: list, points: str, cells: str, settings: dict
 ) -> str:
     """
     Task to combine the observations of chunks of points into coverage
-    statistics.
+    statistics, of a coverage analysis or of others combined as one (such as
+    coincidence analyses).
 
     Args:
         results (list): Tagged results of parallel tasks.
         points (str): Packed points.
         cells (str): Packed cells.
-        start (str): ISO 8601 serialized start time (reference time).
-        end (str): ISO 8601 serialized end time.
-        colors (dict): Display colors by member satellite name.
-        weighting (str): The weighting of points in the summary (see
-            `Weighting`).
-        sufficiency (Optional[dict]): JSON serialized `SufficiencyOptions`,
-            or `None` to skip sampling sufficiency.
-        sample_size (Optional[dict]): JSON serialized `SampleSizeOptions` of
-            the sample sizes the parallel tasks give (tagged `size`), or
-            `None` without sizes.
-        event_response (Optional[dict]): JSON serialized
-            `EventResponseOptions`, or `None` to skip event response.
-        value (Optional[dict]): JSON serialized `ValueSettings` of the totals
-            the parallel tasks give (tagged `value`), or `None` without them.
+        settings (dict): JSON serialized `CoverageSettings` (with a `sample_size`
+            only if the parallel tasks give sample sizes).
 
     Returns:
         str: JSON serialized `CoverageAnalysisResult`.
     """
-    animation = combine_animation(results, start, colors)
+    options = CoverageSettings.model_validate(settings)
+    animation = combine_animation(results, options)
     sizes = pd.DataFrame(
         [row for data in untag(results, "size") for row in json.loads(data)],
         columns=POINT_COLUMNS,
@@ -330,33 +289,14 @@ def combine_coverage_task(
             observations,
             unpack_frame(points),
             unpack_frame(cells, empty_frame(["cell_id"])),
-            animation.epoch,
-            datetime.fromisoformat(end),
             animation.members,
-            Weighting(weighting),
-            (
-                None
-                if sufficiency is None
-                else SufficiencyOptions.model_validate(sufficiency)
-            ),
-            (
-                None
-                if sample_size is None
-                else SampleSizeOptions.model_validate(sample_size)
-            ),
+            options,
             sizes,
-            (
-                None
-                if event_response is None
-                else EventResponseOptions.model_validate(event_response)
-            ),
         ),
-        tracks=animation.tracks,
-        colors=animation.colors,
-        tatc_version=animation.tatc_version,
+        **animation.fields,
     )
-    if value is not None:
+    if options.value is not None:
         result.summary.member_value = summarize_member_value(
-            untag(results, "value"), ValueSettings.model_validate(value)
+            untag(results, "value"), options.value
         )
     return to_response_json(result)
