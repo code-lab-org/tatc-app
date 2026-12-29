@@ -25,9 +25,10 @@ from ..sizing.size import size_system
 from .schemas import DesignCost, DesignSize, SweepCosts
 
 
-class SystemLayout(Layout):
+class SystemLayout(Layout):  # pylint: disable=abstract-method
     """
-    The orbit planes of a satellite or constellation, for its deployment.
+    The orbit planes of a satellite or constellation, for its deployment (which
+    does not need their orbits).
     """
 
     def __init__(self, sizes: List[int]):

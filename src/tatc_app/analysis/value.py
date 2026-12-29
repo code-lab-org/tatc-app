@@ -111,7 +111,7 @@ def merge_periods(observations: pd.DataFrame) -> pd.DataFrame:
     return periods.reset_index(drop=True)
 
 
-def total_coverage(  # pylint: disable=too-many-arguments
+def total_coverage(
     observations: gpd.GeoDataFrame,
     points: gpd.GeoDataFrame,
     start: datetime,

@@ -138,7 +138,7 @@ def get_analysis_result(
     return model.model_validate_json(get_task_result(task_id, label, logger))
 
 
-def add_result_routes(  # pylint: disable=too-many-arguments
+def add_result_routes(
     router: APIRouter,
     path: str,
     model: Type[ResultT],

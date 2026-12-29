@@ -156,7 +156,7 @@ def _cumulative_curve(
     return sampled_curve(times, shares), float(shares[-1])
 
 
-def summarize_region(  # pylint: disable=too-many-arguments,too-many-locals
+def summarize_region(
     region: Union[Polygon, MultiPolygon],
     area: gpd.GeoDataFrame,
     observations: gpd.GeoDataFrame,

@@ -66,7 +66,7 @@ function changeCount() {
     const counts = _.map(parameters, function(parameter) { return readValues(parameter).length; });
     const count = _.reduce(counts, _.multiply, 1);
     text = parameters.length ? formatNumber(count, 0) + (count == 1 ? " design" : " designs") : "";
-  } catch (e) {
+  } catch {
     text = "";
   }
   $("#sweep-count").text(text);

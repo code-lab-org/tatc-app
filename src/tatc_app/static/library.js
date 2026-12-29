@@ -48,7 +48,7 @@ export function setSavedDesignRef(ref) {
     } else {
       window.localStorage.removeItem(SAVED_DESIGN_KEY);
     }
-  } catch (e) {
+  } catch {
     // storage may be unavailable (for example, in a private window)
   }
 }
@@ -57,7 +57,7 @@ function loadSavedDesignRef() {
   try {
     const ref = JSON.parse(window.localStorage.getItem(SAVED_DESIGN_KEY));
     savedDesignRef = ref && ref.id && ref.name ? ref : null;
-  } catch (e) {
+  } catch {
     savedDesignRef = null;
   }
 }
@@ -164,7 +164,7 @@ const CURRENT_RUN = "current";
 // the saved designs (that runs save under), and the groups of runs under
 // them collapsed (by design id, "" for none), of the runs dialog
 let savedDesigns = [];
-let collapsedGroups = {};
+const collapsedGroups = {};
 
 // The metrics of the event response of runs (that assess it).
 const RESPONSE_METRICS = [

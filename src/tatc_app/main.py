@@ -47,7 +47,8 @@ STATIC_DIR = Path(__file__).parent / "static"
 # Create the FastAPI app
 app = FastAPI(
     title="Tradespace Analysis Tool for Constellations (TAT-C)",
-    description="Modeling tool for pre-Phase A architecture analysis for Earth science space missions.",
+    description="Modeling tool for pre-Phase A architecture analysis for Earth "
+    "science space missions.",
     version=__version__,
 )
 

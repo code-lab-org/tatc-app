@@ -150,7 +150,7 @@ export function exportDesign() {
 export function saveDesign() {
   try {
     window.localStorage.setItem(DESIGN_STORAGE_KEY, JSON.stringify(exportDesign()));
-  } catch (e) {
+  } catch {
     // storage may be unavailable (for example, in a private window)
   }
 }
@@ -223,12 +223,12 @@ export function loadInitialDesign() {
   let stored = null;
   try {
     stored = JSON.parse(window.localStorage.getItem(DESIGN_STORAGE_KEY));
-  } catch (e) {
+  } catch {
     stored = null;
   }
   try {
     importDesign(stored && stored.satellites ? stored : defaultDesign());
-  } catch (e) {
+  } catch {
     importDesign(defaultDesign());
   }
 }

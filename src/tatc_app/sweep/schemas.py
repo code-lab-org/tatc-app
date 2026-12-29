@@ -301,7 +301,7 @@ class SweepRequest(PeriodRequest):
         given = deepcopy(data.get("satellites")) if isinstance(data, dict) else None
         request = handler(data)
         if given is not None:
-            request._given = list(given)
+            request._given = list(given)  # pylint: disable=protected-access
         return request
 
     @model_validator(mode="after")

@@ -45,7 +45,7 @@ class Sufficiency(NamedTuple):
     """The number of samples of each point (rows) in each local-time bin."""
 
 
-def compute_sufficiency(  # pylint: disable=too-many-arguments,too-many-locals
+def compute_sufficiency(
     observations: pd.DataFrame,
     points: gpd.GeoDataFrame,
     start: datetime,

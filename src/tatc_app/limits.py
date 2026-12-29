@@ -24,7 +24,8 @@ def _env_number(name: str, default: float) -> float:
     if value is None or value.strip() == "":
         return default
     number = float(value)
-    if not number >= 0:
+    # (which `nan` is not)
+    if not number >= 0:  # pylint: disable=unnecessary-negation
         raise ValueError(f"{name} must be a non-negative number, got {value!r}.")
     return number
 

@@ -86,6 +86,27 @@ version = {attr = "tatc_app.__version__"}
 [tool.isort]
 profile = "black"
 
+# rules that `pylint src/tatc_app` checks: all but those on the size of functions
+# and modules, and on code that analyses have in common
+[tool.pylint.main]
+load-plugins = ["pylint_pydantic"]
+jobs = 0
+
+[tool.pylint.basic]
+# (members of enumerations are the values of requests)
+class-const-naming-style = "any"
+
+[tool.pylint."messages control"]
+disable = [
+    "duplicate-code",
+    "too-few-public-methods",
+    "too-many-arguments",
+    "too-many-instance-attributes",
+    "too-many-lines",
+    "too-many-locals",
+    "too-many-positional-arguments",
+]
+
 # coverage of tests (`pytest --cov=tatc_app`): modules not fully covered
 [tool.coverage.report]
 show_missing = true

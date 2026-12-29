@@ -20,7 +20,7 @@ TRACKS = {"orbit": collect_orbit_track, "ground": collect_ground_track}
 
 
 @app.task
-def collect_track_task(  # pylint: disable=too-many-arguments
+def collect_track_task(
     kind: str,
     satellites: List[str],
     instrument_index: Optional[int],
