@@ -21,7 +21,11 @@ from ..celery.quota import TaskSlot
 from ..celery.utils import enqueue, get_task_result
 from ..cesium.czml import animation_packets
 from ..utils.serialization import MSGPACK_RESPONSES
-from .schemas import AnalysisRequest, PointsCellsAnalysisRequest
+from .schemas import (
+    AnalysisRequest,
+    PointsCellsAnalysisRequest,
+    ValuedAnalysisRequest,
+)
 from .summary import get_weighting
 from .tasks import collect_member_track_task
 from .value import ValueSettings
@@ -75,6 +79,16 @@ def dump_value_settings(request: PointsCellsAnalysisRequest) -> Optional[dict]:
         weighting=get_weighting(request.points),
         event_response=request.event_response,
     ).model_dump(mode="json")
+
+
+def dump_valued_members(request: ValuedAnalysisRequest) -> Optional[List[dict]]:
+    """
+    Serializes the members of a design whose value to measure (see
+    `schemas.ValuedMember`), or `None` if not requested.
+    """
+    if request.member_value is None:
+        return None
+    return [member.model_dump(mode="json") for member in request.get_valued_members()]
 
 
 def member_track_signatures(

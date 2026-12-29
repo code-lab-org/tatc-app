@@ -5,14 +5,14 @@
 // The aircraft and radars (`design.platforms`) are part of the design, as are
 // its target points, which may be sites too (see sites.js).
 
-import { InputError, inputNumber, optionalNumber } from "./analysis-types.js";
+import { InputError, inputNumber, memberValueExtras, optionalNumber } from "./analysis-types.js";
 import { getAnalysisPeriod, getAnalysisType, refreshAnalysisInputs } from "./analysis.js";
 import { design, onDesignChange, saveDesign } from "./design-state.js";
 import { durationUnit, formatDuration, formatError, formatKilometers, formatShare, formatValue, onSignedIn, removeSelected, renderSelectableList, showResultsTable, uniqueName } from "./index.js";
 import { getRegionMask } from "./region.js";
 import { AIRCRAFT_FIELDS, createAircraft, createRadar, RADAR_FIELDS, renderFields } from "./schemas.js";
 import { renderSiteEntities, targetName } from "./sites.js";
-import { appendTable, distributionDetail, histogramChart, statTile } from "./summary.js";
+import { appendTable, distributionDetail, histogramChart, renderMemberValue, statTile } from "./summary.js";
 import { viewer } from "./viewer.js";
 
 // --- Networks of the catalog ---
@@ -306,6 +306,9 @@ function renderMatchupSummary(container, result) {
       summary.flights ? [s.flight_matchups] : []
     ), function(value) { return value.toLocaleString(); });
   }));
+  if (summary.member_value) {
+    renderMemberValue(root, summary.member_value, "matchups");
+  }
   root.append($("<p>").addClass("small text-muted mb-0").text(
     "A matchup is a pass of a satellite whose instruments can view a place that another platform measures. Stations and radars " +
     "are taken to measure at all times. Clouds, the reporting times of stations, and terrain that blocks radars are not considered."
@@ -407,7 +410,7 @@ export function showMatchupData(analysis, onCompare) {
     note: "Click a row to jump to its first matchup.",
     summary: function(container) { renderMatchupSummary(container, result); },
     onCompare: onCompare,
-    extras: matchupExtras(result),
+    extras: matchupExtras(result).concat(memberValueExtras(result.summary, "matchups")),
     onRowClick: function(row) {
       if (_.isNumber(row.first)) {
         jumpTo(result, row.first);

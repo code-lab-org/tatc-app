@@ -8,6 +8,7 @@ import pytest
 from .helpers import (
     analysis_error,
     close_dialog,
+    member_value_rows,
     open_analysis_tab,
     run_analysis,
     set_checked,
@@ -158,6 +159,47 @@ def test_results(page):
     assert page.locator("#results-table tbody tr").count() > 5
     page.locator("#results-table tbody tr").first.click()
     page.wait_for_selector("#results-dialog", state="hidden")
+
+
+@pytest.mark.no_globe
+def test_member_value(page):
+    set_up(page)
+    page.evaluate("""() => {
+        tatc.design.targets.push({latitude: 40, longitude: 10, name: "Place"});
+    }""")
+    set_checked(page, "#matchups-targets-enabled")
+    edit_platform(page, "#radar-add", {})
+    set_checked(page, "#member-value-enabled")
+    assert run_analysis(page) == ""
+    page.click("#analysis-data")
+    wait_for_dialog(page, "#results-dialog")
+    rows = member_value_rows(page)
+    # (there are no aircraft)
+    assert rows[0] == [
+        "Without",
+        "Kind",
+        "Sites matched",
+        "Radars matched",
+        "Matchups of each site per day",
+        "Matchups of each radar per day",
+        "Mean time between matchups of a site",
+    ]
+    assert rows[1][:4] == ["Whole design", "", "100%", "100%"]
+    names = page.evaluate(
+        "() => tatc.design.satellites[0].validation.members.map(m => m.name)"
+    )
+    assert {row[0] for row in rows[2:]} == set(names)
+    # each satellite takes its own matchups with it, although others match too
+    for row in rows[2:]:
+        assert row[1:4] == ["Satellite", "0", "0"]
+        assert row[4].startswith("\u2212")
+    with page.expect_download() as download:
+        page.click("text=Member value CSV")
+    lines = download.value.path().read_text("utf-8").splitlines()
+    assert lines[0].endswith(
+        ",site_matchups_per_day,radar_matchups_per_day,site_interval_s"
+    )
+    assert len(lines) == len(rows)
 
 
 @pytest.mark.no_globe

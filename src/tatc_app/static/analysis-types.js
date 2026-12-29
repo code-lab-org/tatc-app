@@ -266,7 +266,7 @@ function writeMemberValue(memberValue) {
 // The CSV file of the value of each member of the design (none if not measured,
 // by the summary of results of a type): the metrics of the design, and those
 // without each member.
-function memberValueExtras(summary, type) {
+export function memberValueExtras(summary, type) {
   const value = summary && summary.member_value;
   if (!value) {
     return [];
@@ -279,7 +279,7 @@ function memberValueExtras(summary, type) {
     label: "Member value CSV",
     filename: type + "-member-value.csv",
     columns: ["without", "kind", "satellites"].concat(_.map(metrics, function(m) {
-      return m.key + { share: "", duration: "_s", volume: "_bits" }[m.kind];
+      return m.key + { share: "", number: "", duration: "_s", volume: "_bits" }[m.kind];
     })),
     rows: [row("", "", null, value.design)].concat(_.map(value.members, function(m) {
       return row(m.name, m.kind, m.satellites, m.without);
@@ -794,8 +794,13 @@ export const ANALYSES = {
     grid: true,
     targetLayer: false,
     endpoint: "/analyze/tasking",
-    readInputs: readTasking,
-    writeInputs: writeTasking,
+    readInputs: function(base) {
+      return _.assign(readTasking(base), { member_value: readMemberValue() });
+    },
+    writeInputs: function(request) {
+      writeTasking(request);
+      writeMemberValue(request.member_value);
+    },
     showData: showTaskingData
   },
   matchups: {
@@ -806,8 +811,13 @@ export const ANALYSES = {
     grid: false,
     targetLayer: true,
     endpoint: "/analyze/matchups",
-    readInputs: readMatchups,
-    writeInputs: writeMatchups,
+    readInputs: function(base) {
+      return _.assign(readMatchups(base), { member_value: readMemberValue() });
+    },
+    writeInputs: function(request) {
+      writeMatchups(request);
+      writeMemberValue(request.member_value);
+    },
     showData: showMatchupData
   },
   access: {

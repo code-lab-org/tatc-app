@@ -251,9 +251,9 @@ class MemberKind(str, Enum):
 
 class ValueMetrics(BaseModel):
     """
-    Metrics of a region, by which to measure the value of members: those of its
-    summary that the analysis gives (weighted over points alike), or `null`
-    if no point has a value.
+    Metrics by which to measure the value of members: those of the summary that
+    the analysis gives (of a region, weighted over points alike), or `null` if
+    nothing has a value, such as the mean revisit time without any revisit.
     """
 
     observed: Optional[float] = Field(
@@ -278,10 +278,52 @@ class ValueMetrics(BaseModel):
         None, description="Share of events answered, if assessed."
     )
     response: Optional[float] = Field(
-        None, description="Mean response time (seconds) of points, if assessed."
+        None,
+        description="Mean response time (seconds) of points, if assessed. Of "
+        "tasking, the mean time from the onset of requests to the delivery of "
+        "their images, with ground stations.",
     )
     within_deadline: Optional[float] = Field(
         None, description="Share of events answered within the deadline, if any."
+    )
+    priority_share: Optional[float] = Field(
+        None, description="Share of the total priority of requests that is imaged."
+    )
+    imaged: Optional[float] = Field(None, description="Share of requests imaged.")
+    delivered: Optional[float] = Field(
+        None,
+        description="Share of requests whose image is delivered, with ground "
+        "stations.",
+    )
+    reachable: Optional[float] = Field(
+        None,
+        description="Share of requests that a satellite has an opportunity to image.",
+    )
+    wait: Optional[float] = Field(
+        None,
+        description="Mean time (seconds) from the onset of requests to their image.",
+    )
+    matched_sites: Optional[float] = Field(
+        None, description="Share of sites with any matchup."
+    )
+    site_matchups_per_day: Optional[float] = Field(
+        None, description="Mean matchups of each site in a day."
+    )
+    site_interval: Optional[float] = Field(
+        None,
+        description="Mean time (seconds) between the matchups of sites with several.",
+    )
+    matched_radars: Optional[float] = Field(
+        None, description="Share of radars with any matchup."
+    )
+    radar_matchups_per_day: Optional[float] = Field(
+        None, description="Mean matchups of each radar in a day."
+    )
+    flight_share: Optional[float] = Field(
+        None, description="Share of the length of flights that satellites match."
+    )
+    flight_matchups: Optional[float] = Field(
+        None, description="Number of matchups with flights."
     )
 
 

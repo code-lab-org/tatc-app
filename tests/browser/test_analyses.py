@@ -7,6 +7,7 @@ import pytest
 from .helpers import (
     add_sites_and_satellite,
     analysis_error,
+    member_value_rows,
     open_analysis_tab,
     run_analysis,
     set_checked,
@@ -90,10 +91,7 @@ def test_member_value(page, analysis):
     assert run_analysis(page) == ""
     page.click("#analysis-data")
     wait_for_dialog(page, "#results-dialog")
-    rows = [
-        row.split("\t")
-        for row in page.locator(".summary-member-value tr").all_inner_texts()
-    ]
+    rows = member_value_rows(page)
     shares = {
         "coverage": "Region observed",
         "coincidence": "Region with coincidences",

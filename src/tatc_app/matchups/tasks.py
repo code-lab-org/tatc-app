@@ -19,8 +19,10 @@ import shapely
 from tatc.analysis import collect_observations, collect_region_observations
 from tatc.utils.geometry import hash_geometry
 
-from ..analysis.summary import summarize_values
+from ..analysis.schemas import ValuedMember
+from ..analysis.summary import MemberValueSummary, ValueMetrics, summarize_values
 from ..analysis.tasks import combine_animation, deserialize_members, tag, untag
+from ..analysis.value import build_member_value
 from ..utils.serialization import from_geojson, to_geojson, to_response_json
 from ..worker import app
 from .platforms import find_covered, find_passed, sample_path
@@ -381,6 +383,23 @@ def collect_flight_matchups_task(  # pylint: disable=too-many-arguments
     return tag("flight", {"index": index, "matchups": matchups})
 
 
+def measure_matched(path: pd.DataFrame, matchups: List[dict]) -> float:
+    """
+    Measures the length (meters) of a path that any matchup has in common.
+
+    Args:
+        path (pandas.DataFrame): The path (see `platforms.sample_path`).
+        matchups (List[dict]): The matchups (see `collect_flight_matchups_task`).
+
+    Returns:
+        float: The length.
+    """
+    matched = np.zeros(len(path), dtype=bool)
+    for matchup in matchups:
+        matched[matchup["samples"]] = True
+    return float(path["length"][matched].sum())
+
+
 def build_flight(
     flight: Flight,
     matchups: List[dict],
@@ -403,9 +422,6 @@ def build_flight(
         FlightPath: The path.
     """
     path = sample_path(flight, epoch)
-    matched = np.zeros(len(path), dtype=bool)
-    for matchup in matchups:
-        matched[matchup["samples"]] = True
     covered = [
         (int(platform), find_covered(path, area))
         for platform, area in zip(coverage["platform"], coverage.geometry)
@@ -434,7 +450,7 @@ def build_flight(
             ),
             key=lambda m: m.start,
         ),
-        matched_length=path["length"][matched].sum(),
+        matched_length=measure_matched(path, matchups),
         sites=find_passed(
             path,
             points[points["kind"] == PlatformKind.site.value],
@@ -585,6 +601,95 @@ def summarize_matchups(  # pylint: disable=too-many-arguments
     )
 
 
+def _get_metrics(summary: MatchupSummary) -> ValueMetrics:
+    """
+    Gets the metrics of matchups by which to measure the value of members: those
+    of the kinds of platforms analyzed.
+    """
+    metrics = {}
+    if summary.sites:
+        metrics.update(
+            matched_sites=summary.matched_sites / summary.sites,
+            site_matchups_per_day=summary.site_matchups_per_day,
+            site_interval=summary.site_interval and summary.site_interval.mean,
+        )
+    if summary.radars:
+        metrics.update(
+            matched_radars=summary.matched_radars / summary.radars,
+            radar_matchups_per_day=summary.radar_matchups_per_day,
+        )
+    if summary.flights:
+        metrics.update(
+            flight_share=summary.flight_share,
+            flight_matchups=summary.flight_matchups,
+        )
+    return ValueMetrics(**metrics)
+
+
+def value_members(  # pylint: disable=too-many-arguments
+    design: MatchupSummary,
+    valued: List[ValuedMember],
+    points: gpd.GeoDataFrame,
+    matchups: pd.DataFrame,
+    flights: List[FlightPath],
+    passes: List[List[dict]],
+    routes: List[Flight],
+    epoch: datetime,
+) -> MemberValueSummary:
+    """
+    Measures the value of members of a design, by the matchups that the others
+    have without each.
+
+    Args:
+        design (MatchupSummary): The summary with every member.
+        valued (List[ValuedMember]): The members whose value to measure.
+        points (geopandas.GeoDataFrame): The sites and radars.
+        matchups (pandas.DataFrame): The matchups with them.
+        flights (List[FlightPath]): The flights, with their matchups.
+        passes (List[List[dict]]): The matchups of each flight (see
+            `collect_flight_matchups_task`).
+        routes (List[Flight]): The flights of the request.
+        epoch (datetime.datetime): The reference time.
+
+    Returns:
+        MemberValueSummary: The value of each member.
+    """
+    paths = [sample_path(route, epoch) for route in routes]
+    metrics = [_get_metrics(design)]
+    for member in valued:
+        others = matchups[~matchups["satellite"].isin(member.satellites)]
+        without = [
+            flight.model_copy(
+                update={
+                    "matchups": [
+                        m
+                        for m in flight.matchups
+                        if m.satellite not in member.satellites
+                    ],
+                    "matched_length": measure_matched(
+                        path,
+                        [m for m in own if m["satellite"] not in member.satellites],
+                    ),
+                }
+            )
+            for flight, path, own in zip(flights, paths, passes)
+        ]
+        metrics.append(
+            _get_metrics(
+                summarize_matchups(
+                    summarize_platforms(points, others),
+                    others,
+                    without,
+                    [],
+                    [],
+                    design.blind_radars,
+                    design.duration,
+                )
+            )
+        )
+    return build_member_value(metrics, valued)
+
+
 def _build_timeline(
     matchups: pd.DataFrame, epoch: datetime, count: int, members: List[str]
 ) -> Matchups:
@@ -620,6 +725,7 @@ def combine_matchups_task(  # pylint: disable=too-many-arguments,too-many-locals
     end: str,
     max_time_difference: float,
     colors: Dict[str, str],
+    valued: Optional[List[dict]] = None,
 ) -> str:
     """
     Task to combine the matchups of satellites with sites, radars, and flights.
@@ -636,6 +742,8 @@ def combine_matchups_task(  # pylint: disable=too-many-arguments,too-many-locals
         max_time_difference (float): The greatest time difference (seconds) from
             an aircraft.
         colors (Dict[str, str]): Display colors by member satellite name.
+        valued (Optional[List[dict]]): JSON serialized `ValuedMember` objects
+            whose value to measure, or `None`.
 
     Returns:
         str: JSON serialized `MatchupAnalysisResult`.
@@ -646,18 +754,13 @@ def combine_matchups_task(  # pylint: disable=too-many-arguments,too-many-locals
     frame = summarize_platforms(
         from_geojson(points, columns=["name", "station", "group", "kind"]), matchups
     )
-    by_flight = {data["index"]: [] for data in untag(results, "flight")}
+    routes = [Flight.model_validate_json(flight) for flight in flights]
+    passes = [[] for _ in routes]
     for data in untag(results, "flight"):
-        by_flight[data["index"]] += data["matchups"]
+        passes[data["index"]] += data["matchups"]
     paths = [
-        build_flight(
-            Flight.model_validate_json(flight),
-            by_flight.get(i, []),
-            animation.epoch,
-            frame,
-            areas,
-        )
-        for i, flight in enumerate(flights)
+        build_flight(route, own, animation.epoch, frame, areas)
+        for route, own in zip(routes, passes)
     ]
     shares = matchups["share"].astype(float).groupby(matchups["platform"]).mean()
     # (coverage across the antimeridian is of several polygons)
@@ -674,6 +777,26 @@ def combine_matchups_task(  # pylint: disable=too-many-arguments,too-many-locals
         },
     ).drop(columns="platform")
     duration = (datetime.fromisoformat(end) - animation.epoch).total_seconds()
+    summary = summarize_matchups(
+        frame,
+        matchups,
+        paths,
+        [tuple(group) for group in groups],
+        animation.members,
+        int((frame["kind"] == PlatformKind.radar.value).sum()) - labels.nunique(),
+        duration,
+    )
+    if valued is not None:
+        summary.member_value = value_members(
+            summary,
+            [ValuedMember.model_validate(member) for member in valued],
+            frame,
+            matchups,
+            paths,
+            passes,
+            routes,
+            animation.epoch,
+        )
     return to_response_json(
         MatchupAnalysisResult(
             points=json.loads(to_geojson(frame)),
@@ -684,16 +807,7 @@ def combine_matchups_task(  # pylint: disable=too-many-arguments,too-many-locals
             ),
             flights=paths,
             max_time_difference=max_time_difference,
-            summary=summarize_matchups(
-                frame,
-                matchups,
-                paths,
-                [tuple(group) for group in groups],
-                animation.members,
-                int((frame["kind"] == PlatformKind.radar.value).sum())
-                - labels.nunique(),
-                duration,
-            ),
+            summary=summary,
             tracks=animation.tracks,
             colors=animation.colors,
             tatc_version=animation.tatc_version,

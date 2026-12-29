@@ -201,3 +201,12 @@ def close_dialog(page, dialog: str) -> None:
     wait_for_dialog(page, dialog)
     page.click(dialog + " .modal-footer button[data-dismiss=modal]")
     page.wait_for_selector(dialog, state="hidden")
+
+
+def member_value_rows(page) -> list:
+    """
+    Gets the cells of each row of the table of the value of each member, of the
+    open dialog of results: its header, the whole design, then each member.
+    """
+    rows = page.locator(".summary-member-value tr").all_inner_texts()
+    return [row.split("\t") for row in rows]

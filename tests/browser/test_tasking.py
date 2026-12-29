@@ -7,6 +7,7 @@ import pytest
 
 from .helpers import (
     analysis_error,
+    member_value_rows,
     open_analysis_tab,
     run_analysis,
     set_checked,
@@ -170,6 +171,46 @@ def test_schedule(page):
 
 
 @pytest.mark.no_globe
+def test_member_value(page):
+    set_up(page)
+    add_list(
+        page,
+        "\n".join(f"{40 + i}, {10 + i}, {1 + i % 2}, Place {i}" for i in range(6))
+        + "\n89, 0, 1, Pole",
+    )
+    page.wait_for_selector("#target-list-dialog", state="hidden")
+    page.evaluate("""() => {
+        tatc.design.stations.push({name: "GS", latitude: 60, longitude: 20,
+                              min_elevation_angle: 5, min_access_time: 0});
+        tatc.renderStations();
+    }""")
+    set_checked(page, "#tasking-stations-enabled")
+    set_checked(page, "#member-value-enabled")
+    page.select_option("#member-value-satellites", "systems")
+    assert "ground station" in page.inner_text("#member-value-options")
+    assert run_analysis(page) == ""
+    page.click("#analysis-data")
+    wait_for_dialog(page, "#results-dialog")
+    rows = member_value_rows(page)
+    # (the unreachable request has the lowest priority)
+    assert rows[0][2:4] == ["Priority imaged", "Requests imaged"]
+    assert rows[1][3] == "85.7%"
+    assert sorted(row[:2] for row in rows[2:]) == [
+        ["Agile", "Constellation of 4"],
+        ["GS", "Ground station"],
+    ]
+    # nothing is imaged without the only satellites, or the only station
+    for row in rows[2:]:
+        assert row[3] == "\u221285.7 pts"
+        assert row[-1] == "none left"
+    with page.expect_download() as download:
+        page.click("text=Member value CSV")
+    lines = download.value.path().read_text("utf-8").splitlines()
+    assert lines[0].startswith("without,kind,satellites,priority_share,imaged,")
+    assert len(lines) == len(rows)
+
+
+@pytest.mark.no_globe
 def test_run_again(page):
     set_up(page)
     add_list(page, "40, 10, 3, Milan\n41, 11")
@@ -177,11 +218,13 @@ def test_run_again(page):
     set_value(page, "#tasking-rate", 2)
     set_value(page, "#tasking-max-images", 5)
     page.select_option("#tasking-order", "flexibility")
+    set_checked(page, "#member-value-enabled")
     assert run_analysis(page) == ""
     page.click("#run-save")
     page.wait_for_selector("#run-saved:visible")
     set_value(page, "#tasking-rate", 1)
     set_value(page, "#tasking-max-images", "")
+    set_checked(page, "#member-value-enabled", False)
     page.select_option("#tasking-requests", "grid")
     page.on("dialog", lambda dialog: dialog.accept())
     page.click("#runs-open")
@@ -193,3 +236,4 @@ def test_run_again(page):
     assert page.input_value("#tasking-max-images") == "5"
     assert page.input_value("#tasking-order") == "flexibility"
     assert page.input_value("#tasking-requests") == "targets"
+    assert page.is_checked("#member-value-enabled")

@@ -9,6 +9,19 @@ by `__version__` in `src/tatc_app/__init__.py`.
 
 ## [Unreleased]
 
+### Added
+
+- Tasking and matchup analyses optionally measure the value of each member of the
+  design (`memberValue` of their requests), as other analyses do: how the requests
+  imaged and delivered, or the sites, radars, and flights matched, change without
+  each satellite (or constellation) and, for tasking, each ground station. Each
+  schedule without a member counts toward `TATC_MAX_TASKING_LOAD`.
+
+### Fixed
+
+- Tasking analyses through ground stations no longer fail if a satellite has no
+  contact with any of them: it receives no requests, so it takes no images.
+
 ### Changed
 
 - Browser tests run on four machines in CI, each with a quarter of the tests

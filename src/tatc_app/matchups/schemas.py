@@ -15,8 +15,8 @@ from pydantic import AwareDatetime, BaseModel, Field, model_validator
 from tatc.schemas import RadarStation
 
 from .. import limits
-from ..analysis.schemas import AnalysisRequest, AnimatedResult, check_listed
-from ..analysis.summary import Distribution, Histogram
+from ..analysis.schemas import AnimatedResult, ValuedAnalysisRequest, check_listed
+from ..analysis.summary import Distribution, Histogram, MemberValueSummary
 from ..analysis.timeline import Timeline
 from ..generation.schemas import Mask
 from ..satellites import validate_views
@@ -106,7 +106,7 @@ class Flight(CamelModel):
         return self
 
 
-class MatchupAnalysisRequest(AnalysisRequest):
+class MatchupAnalysisRequest(ValuedAnalysisRequest):
     """
     User request to find the matchups of satellites: their observations of the
     places that surface stations, weather radars, and aircraft measure. Stations
@@ -343,6 +343,9 @@ class MatchupSummary(BaseModel):
     )
     satellites: List[SatelliteMatchups] = Field(
         ..., description="Matchups of each satellite."
+    )
+    member_value: Optional[MemberValueSummary] = Field(
+        None, description="Value of each member of the design, if measured."
     )
     duration: float = Field(..., description="Analysis period (seconds).")
 

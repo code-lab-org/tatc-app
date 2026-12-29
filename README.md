@@ -60,9 +60,10 @@ assess event response: the time from an event, equally likely to begin at any ti
 period, to the next observation (or coincidence, or sounding) of its place, or to the
 delivery of an observation, and the share of events answered by a deadline.
 
-These analyses (other than sweeps) also optionally measure the value of each member of the design: how their
-results change without each satellite (or constellation) and, for latency,
-without each ground station and relay.
+These analyses (other than sweeps), tasking, and matchups also optionally measure the
+value of each member of the design: how their results change without each satellite (or
+constellation) and, for latency and tasking, without each ground station (and, for
+latency, each relay).
 
 Sounders have no view of targets, so only analyses of soundings use them: others
 skip the sounders of a satellite, and refuse one with nothing else. The navigation
@@ -279,9 +280,9 @@ deployment stays responsive. Set these limits for the server:
  * `TATC_MAX_TASKING_REQUESTS`: maximum number of requests for images of a
    tasking analysis (default: `1000`)
  * `TATC_MAX_TASKING_LOAD`: maximum number of requests times satellites times
-   days of a tasking analysis (default: `100000`, which takes about five
-   minutes to schedule if all requests are close together, and much less
-   otherwise)
+   days of a tasking analysis, times the number of schedules to measure the value of
+   each member (default: `100000`, which takes five to ten minutes to schedule if all
+   requests are close together, and much less otherwise)
  * `TATC_MAX_MATCHUP_SITES`: maximum number of sites (such as surface stations) of
    a matchup analysis (default: `2000`)
  * `TATC_MAX_MATCHUP_RADAR_LOAD`: maximum number of weather radars times satellites

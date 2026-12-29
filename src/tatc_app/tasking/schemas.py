@@ -14,8 +14,18 @@ from pydantic import AwareDatetime, BaseModel, Field, field_validator, model_val
 from tatc.schemas import Agility, GroundStation
 
 from .. import limits
-from ..analysis.schemas import AnalysisRequest, AnimatedResult, check_listed
-from ..analysis.summary import Distribution, Histogram
+from ..analysis.schemas import (
+    AnimatedResult,
+    ValuedAnalysisRequest,
+    ValuedMember,
+    check_listed,
+)
+from ..analysis.summary import (
+    Distribution,
+    Histogram,
+    MemberKind,
+    MemberValueSummary,
+)
 from ..analysis.timeline import Timeline
 from ..generation.schemas import PointGenerator
 from ..satellites import validate_views
@@ -64,7 +74,7 @@ class ImagingRequest(CamelModel):
         return self
 
 
-class TaskingAnalysisRequest(AnalysisRequest):
+class TaskingAnalysisRequest(ValuedAnalysisRequest):
     """
     User request to schedule the images of requested targets by agile satellites.
     Each satellite points its first instrument that views targets, within its field
@@ -140,6 +150,21 @@ class TaskingAnalysisRequest(AnalysisRequest):
         if self.command_delay and not self.stations:
             raise ValueError("A command delay requires ground stations.")
         return self
+
+    def get_valued_members(self) -> List[ValuedMember]:
+        """
+        Gets the members of the design whose value to measure.
+
+        Returns:
+            List[ValuedMember]: The satellites (or constellations) and ground
+                stations, none if not requested.
+        """
+        if self.member_value is None:
+            return []
+        return super().get_valued_members() + [
+            ValuedMember(name=station.name, kind=MemberKind.ground_station)
+            for station in self.stations
+        ]
 
 
 class RequestStatus(str, Enum):
@@ -262,6 +287,11 @@ class TaskingSummary(BaseModel):
         ..., description="Requests of each priority, highest first."
     )
     satellites: List[SatelliteTasks] = Field(..., description="Work of each satellite.")
+    member_value: Optional[MemberValueSummary] = Field(
+        None,
+        description="Value of each member of the design, if measured, each by a "
+        "new schedule without it.",
+    )
     duration: float = Field(..., description="Analysis period (seconds).")
 
 
