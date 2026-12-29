@@ -14,17 +14,18 @@ from tatc.analysis import is_data_flow_modeled
 from tatc.schemas import Crosslinks, DataFlow, GroundStation, Instrument, Relay
 
 from .. import limits
+from ..analysis.metrics import MemberKind
 from ..analysis.schemas import (
     AnimatedResult,
     EventResponseOptions,
     PointsCellsAnalysisRequest,
     ValuedMember,
 )
-from ..analysis.summary import LatencySummary, MemberKind
 from ..analysis.timeline import Timeline
 from ..analysis.tracks import OrbitTracks
 from ..utils.schemas import CamelModel
 from .flow import can_send_data
+from .summary import LatencySummary
 
 
 class DataFlowOptions(CamelModel):

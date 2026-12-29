@@ -20,15 +20,10 @@ import pandas as pd
 from tatc.analysis import DataFlowResult, analyze_data_flow, sample_link_geometry
 from tatc.schemas import DataFlow, GroundStation, Relay, Satellite
 
+from ..analysis.metrics import MemberKind
 from ..analysis.schemas import ValuedMember
-from ..analysis.summary import (
-    DataFlowSummary,
-    MemberKind,
-    ReceiverDataFlow,
-    SatelliteDataFlow,
-    VolumeCurve,
-)
 from ..analysis.timeline import Timeline, build_timeline
+from .summary import DataFlowSummary, ReceiverDataFlow, SatelliteDataFlow, VolumeCurve
 
 # maximum number of samples of the data stored over time
 MAX_CURVE_SAMPLES = 200

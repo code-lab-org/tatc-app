@@ -25,8 +25,8 @@ from pydantic import (
 from tatc.schemas import ConicalInstrument, Point
 
 from .. import limits
+from ..analysis.metrics import ValueMetrics
 from ..analysis.schemas import EventResponseOptions, PeriodRequest, check_listed
-from ..analysis.summary import ValueMetrics
 from ..generation.schemas import PointGenerator
 from ..satellites import (
     SpaceSystem,

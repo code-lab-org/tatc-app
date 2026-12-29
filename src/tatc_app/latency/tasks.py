@@ -25,18 +25,11 @@ from tatc.analysis import (
 )
 from tatc.schemas import Crosslinks, DataFlow, GroundStation, Relay, Satellite
 
+from ..analysis.metrics import MemberKind
 from ..analysis.response import compute_delivery_response, grid_response
 from ..analysis.schemas import ValuedMember, get_display_times
 from ..analysis.settings import PointsSettings
-from ..analysis.summary import (
-    DataFlowSummary,
-    DeliveryRoutes,
-    MemberKind,
-    seconds,
-    summarize_latency,
-    summarize_response,
-    summarize_stations,
-)
+from ..analysis.summary import seconds, summarize_response
 from ..analysis.tasks import (
     combine_animation,
     deserialize_members,
@@ -64,6 +57,12 @@ from ..utils.serialization import (
 from ..worker import app
 from .flow import Flow, FlowAnalysis, get_volume
 from .schemas import LatencyAnalysisResult
+from .summary import (
+    DataFlowSummary,
+    DeliveryRoutes,
+    summarize_latency,
+    summarize_stations,
+)
 
 LATENCY_COLUMNS = [
     "target_hash",

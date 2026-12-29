@@ -20,6 +20,7 @@ from tatc.schemas import (
     SunSynchronousOrbit,
 )
 
+from tatc_app.analysis.metrics import Weighting
 from tatc_app.analysis.sample_sizes import (
     POINT_COLUMNS,
     add_point_sizes,
@@ -29,7 +30,7 @@ from tatc_app.analysis.sample_sizes import (
     size_observations,
     summarize_point_sizes,
 )
-from tatc_app.analysis.summary import Weighting, summarize_sample_sizes
+from tatc_app.analysis.summary import summarize_sample_sizes
 from tatc_app.coincidence.schemas import (
     CoincidenceAnalysisRequest,
     CoincidenceAnalysisResult,

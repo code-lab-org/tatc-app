@@ -21,7 +21,7 @@ from tatc.tradespace import (
 from tatc.tradespace.missions.constellations import Layout, Plane
 
 from ..satellites import SpaceSystem, generate_members
-from ..sizing.router import size_system
+from ..sizing.size import size_system
 from .schemas import DesignCost, DesignSize, SweepCosts
 
 

@@ -18,13 +18,8 @@ from pyproj import Transformer
 from shapely.geometry import MultiPolygon, Polygon
 from tatc.analysis import aggregate_observations
 
-from ..analysis.summary import (
-    CoverageCurve,
-    Distribution,
-    curve_times,
-    sampled_curve,
-    summarize_values,
-)
+from ..analysis.metrics import CoverageCurve, Distribution
+from ..analysis.summary import curve_times, sampled_curve, summarize_values
 
 # an equal-area projection (cylindrical, on the WGS 84 ellipsoid) to measure
 # areas of geometries in longitude and latitude, including whole bands of

@@ -19,9 +19,10 @@ import shapely
 from tatc.analysis import collect_observations, collect_region_observations
 from tatc.utils.geometry import hash_geometry
 
+from ..analysis.metrics import MemberValueSummary, ValueMetrics
 from ..analysis.schemas import ValuedMember
 from ..analysis.settings import AnalysisSettings
-from ..analysis.summary import MemberValueSummary, ValueMetrics, summarize_values
+from ..analysis.summary import summarize_values
 from ..analysis.tasks import combine_animation, deserialize_members, tag, untag
 from ..analysis.value import build_member_value
 from ..utils.serialization import (

@@ -8,13 +8,14 @@ from shapely.geometry import box
 from tatc.analysis import compute_response_statistics
 from tatc.utils.geometry import hash_geometry
 
+from tatc_app.analysis.metrics import Weighting
 from tatc_app.analysis.response import (
     DURATION_COLUMNS,
     compute_delivery_response,
     compute_observation_response,
     grid_response,
 )
-from tatc_app.analysis.summary import Weighting, summarize_response
+from tatc_app.analysis.summary import summarize_response
 
 from .base import TatcTestCase
 

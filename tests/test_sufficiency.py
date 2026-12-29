@@ -8,8 +8,9 @@ from shapely.geometry import box
 from tatc.analysis import sampling_error_variance
 from tatc.utils.geometry import hash_geometry
 
+from tatc_app.analysis.metrics import Weighting
 from tatc_app.analysis.sufficiency import compute_sufficiency, grid_sufficiency
-from tatc_app.analysis.summary import Weighting, summarize_sufficiency
+from tatc_app.analysis.summary import summarize_sufficiency
 
 from .base import TatcTestCase
 
