@@ -1,32 +1,29 @@
 // Analysis tab: coverage and revisit, coincident observations, ground track
 // swaths (optionally over a region), data latency with ground stations, and
 // point access (overflight) analyses, with animated results in the Cesium
-// viewer. Each type of analysis (its inputs and data) is in
-// analysis-types.js; this file runs them and shows their results.
+// viewer. Each type of analysis (its inputs and data) has a module (see
+// analysis-types.js); this file runs them and shows their results.
 
-import { ANALYSES, InputError, inputNumber } from "./analysis-types.js";
+import { InputError, inputNumber, setupOptions } from "./analyses/options.js";
+import { analysisResult, getAnalysisPeriod, getAnalysisType, onAnalysisInputsChange, setAnalysisResult } from "./analysis-state.js";
+import { ANALYSES } from "./analysis-types.js";
 import { design, exportDesign, getSatellites, onDesignChange } from "./design-state.js";
 import { applySatelliteDisplayOptions } from "./display.js";
 import { getFilteredInputs } from "./filter.js";
-import { formatNumber, fromDateTimeInput, stopMapPick, toDateTimeInput } from "./index.js";
+import { formatNumber, stopMapPick, toDateTimeInput } from "./index.js";
 import { clearCzmlLayer, createColorScale, getCzmlLayer, loadCzmlLayer, renderColorbar, setClock, showCzmlLayer } from "./layers.js";
-import { canCompareRuns, openRunsDialog } from "./library.js";
-import { updateMatchupPanels } from "./matchups.js";
 import { getArcType, showRegion, updateRegionControls } from "./region.js";
 import { renderSiteEntities, siteSource } from "./sites.js";
 import { SoundingLayer } from "./sounding-layer.js";
 import { TargetLayer } from "./target-layer.js";
-import { updateTaskingPanels } from "./tasking.js";
 import { cancelAnalysis, runAnalysis } from "./tasks.js";
-import { COVERAGE_TERMS } from "./terms.js";
 import { viewer } from "./viewer.js";
 
-export let analysisResult = null; // {type, result, taskId, payload, design, duration}
 let targetLayer = null;
 let soundingLayer = null;
 
 function hasTargetLayer(type) {
-  return ANALYSES[type].targetLayer;
+  return Boolean(ANALYSES[type].displayModes);
 }
 
 // Tests whether the viewer animates the results of a type.
@@ -36,22 +33,9 @@ function isAnimated(type) {
 
 // Tests whether an analysis of a type uses the region (swaths, if limited to
 // it, tasking, if of its grid, and matchups, if of the stations in it).
-export function usesRegion(type) {
+function usesRegion(type) {
   const region = ANALYSES[type].region;
   return _.isFunction(region) ? region() : region;
-}
-
-export function getAnalysisType() {
-  return $("#analysis-type").val();
-}
-
-export function getAnalysisPeriod() {
-  const start = fromDateTimeInput($("#analysis-start").val());
-  const end = new Date(start.getTime() + Number($("#analysis-duration").val()) * 86400e3);
-  const animateEnd = new Date(Math.min(
-    end.getTime(), start.getTime() + Number($("#analysis-animate").val()) * 3600e3
-  ));
-  return { start: start, end: end, animateEnd: animateEnd };
 }
 
 // The server's default and limit of the animation (display) time steps.
@@ -105,7 +89,7 @@ function clearAnalysisLayers() {
   }
   clearCzmlLayer("analysis");
   showLegend(false);
-  $("#tasking-legend").hide();
+  showTypeLegend(false);
 }
 
 // Shows (or hides) the legend of the target layer in the display panel: the
@@ -141,7 +125,7 @@ function dropStaleAnalysis() {
     return;
   }
   clearAnalysisLayers();
-  analysisResult = null;
+  setAnalysisResult(null);
   enableResultButtons(false);
   if ($("#nav-analysis-tab").hasClass("active")) {
     changeAnalysisType();
@@ -158,16 +142,21 @@ function showAnalysisLayers(show) {
   showCzmlLayer("analysis", show);
   // the target layer shows a legend
   showLegend(show && Boolean(targetLayer) && targetLayer.points.length > 0);
-  showTaskingLegend(show);
+  showTypeLegend(show);
 }
 
-// Shows (or hides) the legend of the requests of tasking results.
-function showTaskingLegend(show) {
-  const tasking = show && Boolean(analysisResult) && analysisResult.type == "tasking";
-  $("#tasking-legend").toggle(tasking);
-  if (tasking) {
-    $("#tasking-legend-stations").toggle(analysisResult.result.stations.length > 0);
-  }
+// Shows (or hides) the legend of the type of the results, if it has one.
+function showTypeLegend(show) {
+  _.forEach(ANALYSES, function(analysis, type) {
+    if (!analysis.legend) {
+      return;
+    }
+    const shown = show && Boolean(analysisResult) && analysisResult.type == type;
+    $(analysis.legend).toggle(shown);
+    if (shown) {
+      analysis.updateLegend(analysisResult.result);
+    }
+  });
 }
 
 // Sets the clock to the results: the analysis period for results with a
@@ -193,166 +182,6 @@ function getScaleRange(defaultRange) {
   return defaultRange;
 }
 
-function finiteValues(features, property, scale) {
-  return _.filter(_.map(features, function(f) {
-    const value = f.properties[property];
-    return value === null || value === undefined ? NaN : value * (scale || 1);
-  }), isFinite);
-}
-
-// Default ranges of a property of the points: from zero to the maximum, or
-// from the minimum to the maximum.
-function rangeFromZero(property) {
-  return function(features) {
-    return [0, _.max(finiteValues(features, property)) || 1];
-  };
-}
-function rangeOfValues(property, scale) {
-  return function(features) {
-    const values = finiteValues(features, property, scale);
-    return values.length ? [_.min(values), _.max(values)] : [0, 1];
-  };
-}
-
-// The display modes of the event response of points (only of results that
-// assess it).
-const RESPONSE_DISPLAY_MODES = [
-  {
-    value: "response", label: "Mean event response (final)", unit: "h",
-    eventResponse: true, reverse: true, property: "response", scale: 1 / 3600,
-    range: rangeOfValues("response", 1 / 3600)
-  },
-  {
-    value: "max-response", label: "Longest event response (final)", unit: "h",
-    eventResponse: true, reverse: true, property: "max_response", scale: 1 / 3600,
-    range: rangeOfValues("max_response", 1 / 3600)
-  },
-  {
-    value: "within-deadline", label: "Events within deadline (final)", unit: "%",
-    deadline: true, property: "within_deadline", scale: 100,
-    range: function() { return [0, 100]; }
-  }
-];
-
-// The display modes of coverage-like results (see `COVERAGE_TERMS`), with
-// the names of their events (such as "observations"): of their counts, the
-// time since and between them, their sampling sufficiency, their ground
-// sample sizes, and their event response (only of results that assess them).
-function coverageDisplayModes(terms, event) {
-  return [
-    {
-      value: "samples", label: terms.samples + " so far (animated)", unit: "",
-      range: rangeFromZero("samples"),
-      pointValue: function(i, t) { return targetLayer.countStarted(i, t); }
-    },
-    {
-      value: "since", label: "Time since last " + event + " (animated)", unit: "h",
-      reverse: true,
-      range: function(features) {
-        const revisits = finiteValues(features, "revisit", 1 / 3600);
-        return [0, revisits.length ? Math.max(1, _.max(revisits)) : analysisResult.duration / 3600];
-      },
-      pointValue: function(i, t) { return targetLayer.timeSince(i, t) / 3600; }
-    },
-    {
-      value: "revisit", label: terms.revisit + " (final)", unit: "h",
-      reverse: true, property: "revisit", scale: 1 / 3600,
-      range: rangeOfValues("revisit", 1 / 3600)
-    },
-    {
-      value: "final-samples", label: "Number of " + terms.samples.toLowerCase() + " (final)", unit: "",
-      property: "samples",
-      range: rangeFromZero("samples")
-    },
-    {
-      value: "relative-error", label: "Sampling error, % of σ (final)", unit: "%",
-      sufficiency: true, reverse: true, property: "relative_error", scale: 100,
-      range: rangeOfValues("relative_error", 100)
-    },
-    {
-      value: "effective-samples", label: "Effective independent samples (final)", unit: "",
-      sufficiency: true, property: "effective_samples",
-      range: rangeFromZero("effective_samples")
-    },
-    {
-      value: "max-gap", label: "Longest gap without a sample (final)", unit: "h",
-      sufficiency: true, reverse: true, property: "max_gap", scale: 1 / 3600,
-      range: rangeOfValues("max_gap", 1 / 3600)
-    },
-    {
-      value: "local-time", label: "Local time-of-day coverage (final)", unit: "%",
-      sufficiency: true, property: "local_time_coverage", scale: 100,
-      range: function() { return [0, 100]; }
-    },
-    {
-      value: "sample-size", label: "Median ground sample size (final)", unit: "km",
-      sampleSize: true, reverse: true, property: "sample_size_median", scale: 1 / 1000,
-      range: rangeOfValues("sample_size_median", 1 / 1000)
-    },
-    {
-      value: "best-sample-size", label: "Smallest ground sample size (final)", unit: "km",
-      sampleSize: true, reverse: true, property: "sample_size_min", scale: 1 / 1000,
-      range: rangeOfValues("sample_size_min", 1 / 1000)
-    }
-  ].concat(RESPONSE_DISPLAY_MODES);
-}
-
-// The display modes of coverage, coincidence, sounding, matchup, and latency results (in the
-// order of their selects). An animated mode computes the value of each point
-// at a time from the target layer, and a final mode shows a (scaled)
-// property of each point and cell. `range(features)` gives the default color
-// scale range, and `reverse` maps small values to the bright end (for
-// example, short revisit times).
-const DISPLAY_MODES = {
-  coverage: coverageDisplayModes(COVERAGE_TERMS.coverage, "observation"),
-  coincidence: coverageDisplayModes(COVERAGE_TERMS.coincidence, "coincidence"),
-  soundings: [{
-    value: "soundings", label: "Soundings within the radius (final)", unit: "",
-    property: "soundings",
-    range: rangeFromZero("soundings")
-  }].concat(coverageDisplayModes(COVERAGE_TERMS.soundings, "sounding")),
-  matchups: [
-    {
-      value: "matchups", label: "Matchups so far (animated)", unit: "",
-      range: rangeFromZero("matchups"),
-      pointValue: function(i, t) { return targetLayer.countStarted(i, t); }
-    },
-    {
-      value: "since", label: "Time since last matchup (animated)", unit: "h",
-      reverse: true,
-      range: function(features) {
-        const intervals = finiteValues(features, "interval", 1 / 3600);
-        return [0, intervals.length ? Math.max(1, _.max(intervals)) : analysisResult.duration / 3600];
-      },
-      pointValue: function(i, t) { return targetLayer.timeSince(i, t) / 3600; }
-    },
-    {
-      value: "interval", label: "Mean time between matchups (final)", unit: "h",
-      reverse: true, property: "interval", scale: 1 / 3600,
-      range: rangeOfValues("interval", 1 / 3600)
-    },
-    {
-      value: "final-matchups", label: "Number of matchups (final)", unit: "",
-      property: "matchups",
-      range: rangeFromZero("matchups")
-    }
-  ],
-  latency: [
-    {
-      value: "pending", label: "Observations awaiting downlink (animated)", unit: "",
-      reverse: true,
-      range: function() { return [0, Math.max(1, targetLayer.maxPending())]; },
-      pointValue: function(i, t) { return targetLayer.countPending(i, t); }
-    },
-    {
-      value: "latency", label: "Mean data latency (final)", unit: "h",
-      reverse: true, property: "latency", scale: 1 / 3600,
-      range: rangeOfValues("latency", 1 / 3600)
-    },
-    ...RESPONSE_DISPLAY_MODES
-  ]
-};
-
 // Lists the display modes of results of a type: those of sampling
 // sufficiency, ground sample sizes, and event response (with a deadline)
 // only if the results assess them.
@@ -362,7 +191,7 @@ function updateDisplayModes(type, result) {
   const selected = select.val();
   const summary = (result && result.summary) || {};
   const eventResponse = summary.event_response;
-  const modes = _.filter(DISPLAY_MODES[type], function(mode) {
+  const modes = _.filter(ANALYSES[type].displayModes, function(mode) {
     return (!mode.sufficiency || Boolean(summary.sufficiency)) &&
       (!mode.sampleSize || Boolean(summary.sample_size)) &&
       (!mode.eventResponse || Boolean(eventResponse)) &&
@@ -374,15 +203,15 @@ function updateDisplayModes(type, result) {
   }
 }
 
-// Applies the display mode of coverage, coincidence, or latency results.
+// Applies the display mode of results with a layer of targets.
 function applyDisplayMode() {
   if (!analysisResult || !targetLayer) {
     return;
   }
   const type = analysisResult.type;
-  const spec = _.find(DISPLAY_MODES[type], { value: $("#" + type + "-mode").val() }) ||
-    DISPLAY_MODES[type][0];
-  const range = getScaleRange(spec.range(analysisResult.result.points.features));
+  const modes = ANALYSES[type].displayModes;
+  const spec = _.find(modes, { value: $("#" + type + "-mode").val() }) || modes[0];
+  const range = getScaleRange(spec.range(analysisResult.result.points.features, analysisResult, targetLayer));
   let mode;
   if (spec.property) {
     const value = function(feature) {
@@ -395,7 +224,10 @@ function applyDisplayMode() {
       cellValue: function(c, feature) { return value(feature); }
     };
   } else {
-    mode = { animated: true, pointValue: spec.pointValue };
+    mode = {
+      animated: true,
+      pointValue: function(i, t) { return spec.pointValue(i, t, targetLayer); }
+    };
   }
   mode.scale = createColorScale(range[0], range[1], spec.reverse);
   renderLegend(type, mode.scale, spec.unit);
@@ -477,14 +309,14 @@ export function startAnalysis(type, payload, designSnapshot) {
       // the region (its grid or outline) shows while editing it, not over
       // results
       showRegion(false);
-      analysisResult = {
+      setAnalysisResult({
         type: type,
         result: result,
         taskId: taskId,
         payload: payload,
         design: designSnapshot,
         duration: (new Date(payload.end) - new Date(payload.start)) / 1000
-      };
+      });
       enableResultButtons(true);
       // (and so do the sites being edited, which the results may show in colors
       // of their own)
@@ -516,7 +348,7 @@ export function startAnalysis(type, payload, designSnapshot) {
       // show the results' animation, unless another tab is open (opening
       // this tab shows it)
       showCzmlLayer("analysis", $("#nav-analysis-tab").hasClass("active"));
-      showTaskingLegend($("#nav-analysis-tab").hasClass("active"));
+      showTypeLegend($("#nav-analysis-tab").hasClass("active"));
       loadCzmlLayer("analysis", endpoint + "/" + taskId + "/czml", { clock: false }).then(function(source) {
         if (!source) {
           return;
@@ -534,14 +366,16 @@ export function startAnalysis(type, payload, designSnapshot) {
 
 // --- Data tables ---
 
+// Opens the comparison of results with saved runs (see `setupAnalysis`).
+let onCompare = null;
+
 function showAnalysisData() {
   if (!analysisResult) {
     return;
   }
-  // results with a summary compare with saved runs (library.js)
-  const type = analysisResult.type;
-  const compare = analysisResult.result.summary && canCompareRuns(type) ? openRunsDialog : null;
-  ANALYSES[type].showData(analysisResult, compare);
+  // results with a summary compare with saved runs
+  const analysis = ANALYSES[analysisResult.type];
+  analysis.showData(analysisResult, analysisResult.result.summary && analysis.runMetrics ? onCompare : null);
 }
 
 // --- Panels ---
@@ -572,8 +406,15 @@ function updateRegionPanel(showResults) {
   const region = Boolean(usesRegion(getAnalysisType()));
   $(".region-panel").toggle(region);
   updateRegionControls();
-  $("#swaths-region-options").toggle($("#swaths-region-enabled").is(":checked"));
   showRegion(region && !showResults);
+}
+
+// Shows the panels that the inputs of a type choose among.
+function updatePanels(type) {
+  $("#targets-panel, #stations-panel").show();
+  if (ANALYSES[type].updatePanels) {
+    ANALYSES[type].updatePanels();
+  }
 }
 
 function changeAnalysisType() {
@@ -582,8 +423,7 @@ function changeAnalysisType() {
   $(".analysis-panel").removeClass("shown");
   $(".analysis-panel[data-analysis~='" + type + "']").addClass("shown");
   $("#analysis-description").text(ANALYSES[type].description);
-  updateTaskingPanels(type == "tasking");
-  updateMatchupPanels(type == "matchups");
+  updatePanels(type);
   $(".animate-control").toggle(isAnimated(type));
   limitAnimation();
   // picking (region vertices or target points) applies to one analysis type
@@ -596,12 +436,11 @@ function changeAnalysisType() {
 }
 
 // Updates the panels as inputs that choose among them change.
-export function refreshAnalysisInputs() {
+function updateInputs() {
   // picking region vertices or target points stops with their panel
   stopMapPick();
   const type = getAnalysisType();
-  updateTaskingPanels(type == "tasking");
-  updateMatchupPanels(type == "matchups");
+  updatePanels(type);
   updateRegionPanel(Boolean(analysisResult && analysisResult.type == type));
 }
 
@@ -612,13 +451,31 @@ function fillSelect(select, options) {
   }));
 }
 
-// Sets up this module once the page has loaded (see main.js).
-export function setupAnalysis() {
+// Sets up this module, and those of the types of analyses, once the page has loaded
+// (see main.js). `openComparison` opens the comparison of the results shown with
+// saved runs.
+export function setupAnalysis(openComparison) {
+  onCompare = openComparison;
+  setupOptions();
+  _.forEach(ANALYSES, function(analysis) {
+    if (analysis.setup) {
+      analysis.setup();
+    }
+  });
   fillSelect($("#analysis-type"), _.map(ANALYSES, function(analysis, value) {
     return { value: value, label: analysis.label };
   }));
-  _.forEach(DISPLAY_MODES, function(modes, type) {
-    fillSelect($("#" + type + "-mode"), modes);
+  _.forEach(ANALYSES, function(analysis, type) {
+    if (!analysis.displayModes) {
+      return;
+    }
+    const select = $("#" + type + "-mode");
+    fillSelect(select, analysis.displayModes);
+    select.change(function() {
+      $("#colorbar-custom").prop("checked", false);
+      $("#colorbar-range").hide();
+      applyDisplayMode();
+    });
   });
 
   const start = new Date();
@@ -642,39 +499,12 @@ export function setupAnalysis() {
     }
     limitAnimation();
   });
-  $("#swaths-region-enabled").change(refreshAnalysisInputs);
-  $("#swaths-coincidence-enabled").change(function() {
-    $("#swaths-coincidence-options").toggle($(this).is(":checked"));
-  });
-  $("#sample-size-enabled").change(function() {
-    $("#sample-size-options").toggle($(this).is(":checked"));
-  });
-  $("#sufficiency-enabled").change(function() {
-    $("#sufficiency-options").toggle($(this).is(":checked"));
-  });
-  $("#crosslinks-enabled").change(function() {
-    $("#crosslinks-options").toggle($(this).is(":checked"));
-  });
-  $("#data-flow-enabled").change(function() {
-    $("#data-flow-options").toggle($(this).is(":checked"));
-  });
-  $("#event-response-enabled").change(function() {
-    $("#event-response-options").toggle($(this).is(":checked"));
-  });
-  $("#member-value-enabled").change(function() {
-    $("#member-value-options").toggle($(this).is(":checked"));
-  });
   $("#analysis-run").click(runSelectedAnalysis);
   $("#analysis-data").click(showAnalysisData);
   $("#legend-soundings").change(function() {
     if (soundingLayer) {
       soundingLayer.show($(this).is(":checked"));
     }
-  });
-  $("#coverage-mode, #coincidence-mode, #soundings-mode, #latency-mode, #matchups-mode").change(function() {
-    $("#colorbar-custom").prop("checked", false);
-    $("#colorbar-range").hide();
-    applyDisplayMode();
   });
   $("#colorbar-custom").change(function() {
     $("#colorbar-range").toggle($(this).is(":checked"));
@@ -698,6 +528,7 @@ export function setupAnalysis() {
   });
 
   onDesignChange(dropStaleAnalysis);
+  onAnalysisInputsChange(updateInputs);
 
   changeAnalysisType();
   showRegion(false);

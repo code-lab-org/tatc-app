@@ -5,15 +5,17 @@
 // The aircraft and radars (`design.platforms`) are part of the design, as are
 // its target points, which may be sites too (see sites.js).
 
-import { InputError, inputNumber, memberValueExtras, optionalNumber } from "./analysis-types.js";
-import { getAnalysisPeriod, getAnalysisType, refreshAnalysisInputs } from "./analysis.js";
-import { design, onDesignChange, saveDesign } from "./design-state.js";
-import { durationUnit, formatDuration, formatError, formatKilometers, formatShare, formatValue, onSignedIn, removeSelected, renderSelectableList, showResultsTable, uniqueName } from "./index.js";
-import { getRegionMask } from "./region.js";
-import { AIRCRAFT_FIELDS, createAircraft, createRadar, RADAR_FIELDS, renderFields } from "./schemas.js";
-import { renderSiteEntities, targetName } from "./sites.js";
-import { appendTable, distributionDetail, histogramChart, renderMemberValue, statTile } from "./summary.js";
-import { viewer } from "./viewer.js";
+import { getAnalysisPeriod, getAnalysisType, refreshAnalysisInputs } from "../analysis-state.js";
+import { histogramChart } from "../charts.js";
+import { design, onDesignChange, saveDesign } from "../design-state.js";
+import { durationUnit, formatDuration, formatError, formatKilometers, formatShare, formatValue, onSignedIn, removeSelected, renderSelectableList, showResultsTable, uniqueName } from "../index.js";
+import { getRegionMask } from "../region.js";
+import { AIRCRAFT_FIELDS, createAircraft, createRadar, RADAR_FIELDS, renderFields } from "../schemas.js";
+import { renderSiteEntities, targetName } from "../sites.js";
+import { appendTable, distributionDetail, renderMemberValue, statTile } from "../summary.js";
+import { viewer } from "../viewer.js";
+import { InputError, inputNumber, optionalNumber, readMemberValue, writeMemberValue } from "./options.js";
+import { finiteValues, fixed2, memberValueExtras, rangeFromZero, rangeOfValues } from "./results.js";
 
 // --- Networks of the catalog ---
 
@@ -58,20 +60,17 @@ function loadNetworks() {
 }
 
 // Tests whether the stations of networks are limited to the region.
-export function matchesRegion() {
+function matchesRegion() {
   return checkedNetworks.length > 0 && $("#matchups-region-enabled").is(":checked");
 }
 
 // Tests whether the target points of the design are sites to match.
-export function matchesTargets() {
+function matchesTargets() {
   return $("#matchups-targets-enabled").is(":checked");
 }
 
 // Shows the inputs of matchups that the others use.
-export function updateMatchupPanels(selected) {
-  if (!selected) {
-    return;
-  }
+function updateMatchupPanels() {
   loadNetworks();
   $("#targets-panel").toggle(matchesTargets());
   $("#matchups-region-group").toggle(checkedNetworks.length > 0);
@@ -111,7 +110,9 @@ function renderPlatforms() {
       openPlatformDialog();
     }
   });
-  updateMatchupPanels(getAnalysisType() == "matchups");
+  if (getAnalysisType() == "matchups") {
+    updateMatchupPanels();
+  }
   renderSiteEntities();
 }
 
@@ -153,7 +154,7 @@ function readFlight(platform) {
   });
 }
 
-export function readMatchups(base) {
+function readMatchups(base) {
   const difference = optionalNumber("#matchups-difference");
   const height = optionalNumber("#matchups-radar-height");
   if (!(difference !== null && difference >= 0 && difference <= 1440)) {
@@ -184,7 +185,7 @@ export function readMatchups(base) {
 }
 
 // (target points, aircraft, and radars are those of the design of the request)
-export function writeMatchups(request) {
+function writeMatchups(request) {
   checkedNetworks = _.map(request.networks, "id");
   networkMembers = _.mapValues(_.keyBy(request.networks, "id"), "members");
   if (networks) {
@@ -198,6 +199,22 @@ export function writeMatchups(request) {
 }
 
 // --- Results ---
+
+// The metrics of the value of members (see `renderMemberValue`), and what their
+// mean times are of.
+function matchupValueMetrics(value) {
+  const given = function(key) { return _.isNumber(value.design[key]); };
+  return _.filter([
+    { key: "matched_sites", label: "Sites matched", kind: "share", shown: given("matched_sites") },
+    { key: "matched_radars", label: "Radars matched", kind: "share", shown: given("matched_radars") },
+    { key: "flight_share", label: "Flight paths matched", kind: "share", shown: given("flight_share") },
+    { key: "site_matchups_per_day", label: "Matchups of each site per day", kind: "number", shown: given("matched_sites") },
+    { key: "radar_matchups_per_day", label: "Matchups of each radar per day", kind: "number", shown: given("matched_radars") },
+    { key: "flight_matchups", label: "Matchups with aircraft", kind: "number", shown: given("flight_share") },
+    { key: "site_interval", label: "Mean time between matchups of a site", kind: "duration", shown: given("matched_sites") }
+  ], "shown");
+}
+const MATCHUP_VALUE_NOTE = "Mean times are of the sites that still have several matchups, so they may improve as fewer do: read them with the shares.";
 
 const KINDS = { site: "Site", radar: "Radar", flight: "Aircraft" };
 
@@ -307,7 +324,7 @@ function renderMatchupSummary(container, result) {
     ), function(value) { return value.toLocaleString(); });
   }));
   if (summary.member_value) {
-    renderMemberValue(root, summary.member_value, "matchups");
+    renderMemberValue(root, summary.member_value, matchupValueMetrics(summary.member_value), MATCHUP_VALUE_NOTE);
   }
   root.append($("<p>").addClass("small text-muted mb-0").text(
     "A matchup is a pass of a satellite whose instruments can view a place that another platform measures. Stations and radars " +
@@ -354,10 +371,9 @@ function matchupExtras(result) {
 }
 
 // Shows the matchups of each site, radar, and flight.
-export function showMatchupData(analysis, onCompare) {
+function showMatchupData(analysis, onCompare) {
   const result = analysis.result;
   const epoch = new Date(result.timeline.epoch).getTime();
-  const fixed2 = function(value) { return Number(value).toFixed(2); };
   const shares = _.mapValues(_.keyBy(result.cells.features, function(cell) {
     return result.cell_targets[cell.properties.cell_id][0];
   }), "properties.share");
@@ -410,7 +426,7 @@ export function showMatchupData(analysis, onCompare) {
     note: "Click a row to jump to its first matchup.",
     summary: function(container) { renderMatchupSummary(container, result); },
     onCompare: onCompare,
-    extras: matchupExtras(result).concat(memberValueExtras(result.summary, "matchups")),
+    extras: matchupExtras(result).concat(memberValueExtras(result.summary, "matchups", matchupValueMetrics)),
     onRowClick: function(row) {
       if (_.isNumber(row.first)) {
         jumpTo(result, row.first);
@@ -420,7 +436,7 @@ export function showMatchupData(analysis, onCompare) {
 }
 
 // Sets up this module once the page has loaded (see main.js).
-export function setupMatchups() {
+function setupMatchups() {
   $("#matchups-networks").on("change", "input", function() {
     checkedNetworks = $("#matchups-networks input:checked").map(function() { return $(this).val(); }).get();
     // (checking a network again takes all of its stations)
@@ -460,3 +476,71 @@ export function setupMatchups() {
     }
   });
 }
+
+// --- Analysis type ---
+
+export const MATCHUPS = {
+  label: "Surface, Radar, and Air Matchups",
+  description: "When the checked satellites observe the same places as surface stations, weather radars, and aircraft, " +
+    "to validate or complement their data. Animates matchups accumulating, or shows final statistics.",
+  region: matchesRegion,
+  grid: false,
+  endpoint: "/analyze/matchups",
+  readInputs: function(base) {
+    return _.assign(readMatchups(base), { member_value: readMemberValue() });
+  },
+  writeInputs: function(request) {
+    writeMatchups(request);
+    writeMemberValue(request.member_value);
+  },
+  showData: showMatchupData,
+  displayModes: [
+    {
+      value: "matchups", label: "Matchups so far (animated)", unit: "",
+      range: rangeFromZero("matchups"),
+      pointValue: function(i, t, layer) { return layer.countStarted(i, t); }
+    },
+    {
+      value: "since", label: "Time since last matchup (animated)", unit: "h",
+      reverse: true,
+      range: function(features, analysis) {
+        const intervals = finiteValues(features, "interval", 1 / 3600);
+        return [0, intervals.length ? Math.max(1, _.max(intervals)) : analysis.duration / 3600];
+      },
+      pointValue: function(i, t, layer) { return layer.timeSince(i, t) / 3600; }
+    },
+    {
+      value: "interval", label: "Mean time between matchups (final)", unit: "h",
+      reverse: true, property: "interval", scale: 1 / 3600,
+      range: rangeOfValues("interval", 1 / 3600)
+    },
+    {
+      value: "final-matchups", label: "Number of matchups (final)", unit: "",
+      property: "matchups",
+      range: rangeFromZero("matchups")
+    }
+  ],
+  runMetrics: {
+    rows: [
+      { label: "Sites matched", optional: true, value: function(s) { return s.sites ? s.matched_sites / s.sites : null; }, kind: "share" },
+      { label: "Matchups of each site in a day", optional: true, value: function(s) { return s.site_matchups_per_day; }, kind: "number" },
+      { label: "Mean time between matchups of a site", optional: true, value: function(s) { return s.site_interval && s.site_interval.mean; }, kind: "duration" },
+      { label: "Sites", optional: true, value: function(s) { return s.sites || null; }, kind: "count" },
+      { label: "Radars matched", optional: true, value: function(s) { return s.radars ? s.matched_radars / s.radars : null; }, kind: "share" },
+      { label: "Matchups of each radar in a day", optional: true, value: function(s) { return s.radar_matchups_per_day; }, kind: "number" },
+      { label: "Radar coverage observed in a matchup", optional: true, value: function(s) { return s.radar_share; }, kind: "share" },
+      { label: "Radars", optional: true, value: function(s) { return s.radars || null; }, kind: "count" },
+      { label: "Matchups with aircraft", optional: true, value: function(s) { return s.flights ? s.flight_matchups : null; }, kind: "count" },
+      { label: "Flight paths matched", optional: true, value: function(s) { return s.flight_share; }, kind: "share" },
+      { label: "Satellites", value: function(s) { return s.satellites.length; }, kind: "count" },
+      { label: "Analysis period", value: function(s) { return s.duration; }, kind: "duration" }
+    ]
+  },
+  // the target points are sites, with a name
+  targets: "sites",
+  mapSites: function() {
+    return { targets: matchesTargets(), platforms: true };
+  },
+  updatePanels: updateMatchupPanels,
+  setup: setupMatchups
+};

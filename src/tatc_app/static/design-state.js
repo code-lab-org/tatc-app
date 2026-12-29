@@ -4,8 +4,7 @@
 // (satellite-dialog.js) edits satellites.
 
 import { downloadFile, formatError, postJson, removeSelected, renderSelectableList, uniqueName } from "./index.js";
-import { setSavedDesignRef } from "./library.js";
-import { openSatelliteDialog } from "./satellite-dialog.js";
+import { setSavedDesignRef } from "./saved-design.js";
 import { createInstrument, createSatellite, createStation, ORBIT_SPECS, PLATFORM_SPECS } from "./schemas.js";
 
 const DESIGN_STORAGE_KEY = "tatc-design-v2";
@@ -50,6 +49,14 @@ export function notifyDesignChange() {
 
 export function onValidationChange(listener) {
   validationListeners.push(listener);
+}
+
+// Opens the dialog of the selected satellite (optionally at a tab, by the name of
+// its element).
+let openSatellite = _.noop;
+
+export function onSatelliteOpen(listener) {
+  openSatellite = listener;
 }
 
 // --- Accessors ---
@@ -308,7 +315,7 @@ export function renderSatelliteList() {
     },
     onOpen: function(i) {
       selectedSatellite = i;
-      openSatelliteDialog();
+      openSatellite();
     }
   });
 }
@@ -317,7 +324,7 @@ export function renderSatelliteList() {
 export function editSatellite(item, tab) {
   selectedSatellite = design.satellites.indexOf(item);
   renderSatelliteList();
-  openSatelliteDialog(tab);
+  openSatellite(tab);
 }
 
 // Adds satellites or constellations to the design (in one color: by default,
@@ -343,9 +350,9 @@ export function addSatellites(systems, color) {
 export function setupDesignState() {
   $("#satellite-add").click(function() {
     addSatellites([createSatellite("New Satellite")]);
-    openSatelliteDialog();
+    openSatellite();
   });
-  $("#satellite-edit").click(openSatelliteDialog);
+  $("#satellite-edit").click(function() { openSatellite(); });
   $("#satellite-copy").click(function() {
     const item = design.satellites[selectedSatellite];
     const copy = _.cloneDeep(item);

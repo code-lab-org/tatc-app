@@ -2,14 +2,13 @@
 // Analysis tab, and the results: a chart of the designs by two metrics, with
 // those that trade off best (the Pareto front), and a table of all of them.
 
-import { InputError } from "./analysis-types.js";
-import { design, notifyDesignChange, onDesignChange, validateItem } from "./design-state.js";
-import { formatNumber, formatValue, showResultsTable } from "./index.js";
-import { flashStatus } from "./library.js";
-import {
-  createDefault, formatFieldValues, missingPowerSystemFields, parseFieldValues, renderFields, sweepParameters, SWEEP_COST_FIELDS
-} from "./schemas.js";
-import { scatterChart, statTile } from "./summary.js";
+import { scatterChart } from "../charts.js";
+import { design, notifyDesignChange, onDesignChange, validateItem } from "../design-state.js";
+import { flashStatus, formatNumber, formatValue, showResultsTable } from "../index.js";
+import { getPointsSpec } from "../region.js";
+import { createDefault, formatFieldValues, missingPowerSystemFields, parseFieldValues, renderFields, SWEEP_COST_FIELDS, sweepParameters } from "../schemas.js";
+import { statTile } from "../summary.js";
+import { InputError, readEventResponse, writeEventResponse } from "./options.js";
 
 // The parameters to vary: {system (its name), path, text (its values, as typed)}.
 let parameters = [];
@@ -174,7 +173,7 @@ function renderCosts() {
 
 // Reads the request of a sweep from the inputs of the tab: that of the shared
 // inputs (`base`), the points, and the options of event response.
-export function readSweep(base, points, eventResponse) {
+function readSweep(base, points, eventResponse) {
   if (parameters.length == 0) {
     throw new InputError("Add a parameter to vary.");
   }
@@ -207,7 +206,7 @@ export function readSweep(base, points, eventResponse) {
 }
 
 // Sets the inputs of the tab from the request of a sweep.
-export function writeSweep(request) {
+function writeSweep(request) {
   parameters = _.compact(_.map(request.parameters, function(parameter) {
     const name = request.satellites[parameter.system || 0].name;
     const item = findItem(name);
@@ -402,7 +401,7 @@ function renderSweepSummary(container, summary, described) {
 }
 
 // Shows the designs of a sweep.
-export function showSweepData(analysis, onCompare) {
+function showSweepData(analysis, onCompare) {
   const summary = analysis.result.summary;
   const described = describeParameters(summary);
   const shown = _.filter(METRICS, function(metric) {
@@ -453,7 +452,7 @@ function formatPlain(value) {
 }
 
 // Sets up this module once the page has loaded (see main.js).
-export function setupSweep() {
+function setupSweep() {
   $("#sweep-add").click(addParameter);
   $("#sweep-costs-enabled").change(function() {
     $("#sweep-costs-options").toggle($(this).is(":checked"));
@@ -461,3 +460,43 @@ export function setupSweep() {
   renderCosts();
   onDesignChange(updateParameters);
 }
+
+// --- Analysis type ---
+
+// Gets the best value (by `_.min` or `_.max`) of a metric of the designs of a
+// sweep, if any has one.
+function bestDesign(summary, path, best) {
+  return best(_.reject(_.map(summary.designs, path), _.isNil));
+}
+
+export const SWEEP = {
+  label: "Design Sweep",
+  description: "Coverage, size, and cost of every combination of values of parameters of the design, such as altitudes " +
+    "and numbers of satellites, to find those that trade off best.",
+  region: true,
+  grid: true,
+  animated: false,
+  endpoint: "/analyze/sweep",
+  readInputs: function(base) {
+    return readSweep(base, getPointsSpec(), readEventResponse());
+  },
+  writeInputs: function(request) {
+    writeSweep(request);
+    writeEventResponse(request.event_response);
+  },
+  showData: showSweepData,
+  // (the best of the designs, by each metric)
+  runMetrics: {
+    rows: [
+      { label: "Designs", value: function(s) { return s.designs.length; }, kind: "count" },
+      { label: "Largest region observed", value: function(s) { return bestDesign(s, "metrics.observed", _.max); }, kind: "share" },
+      { label: "Shortest mean revisit time", value: function(s) { return bestDesign(s, "metrics.revisit", _.min); }, kind: "duration" },
+      { label: "Shortest mean response time", optional: true, value: function(s) { return bestDesign(s, "metrics.response", _.min); }, kind: "duration" },
+      { label: "Lowest cost", optional: true, value: function(s) { return bestDesign(s, "size.cost.total", _.min); }, kind: "number" },
+      { label: "Points", value: function(s) { return s.points; }, kind: "count" }
+    ]
+  },
+  // (its summary has all of its results)
+  showsSavedRuns: true,
+  setup: setupSweep
+};

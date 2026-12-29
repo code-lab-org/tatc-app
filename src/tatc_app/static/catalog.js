@@ -6,7 +6,7 @@
 // cached CelesTrak group or narrow queries for each other satellite, each
 // cached for two hours (per CelesTrak's usage policy).
 
-import { getAnalysisPeriod } from "./analysis.js";
+import { getAnalysisPeriod } from "./analysis-state.js";
 import { addSatellites } from "./design-state.js";
 import { formatError, postJson } from "./index.js";
 import { currentEdit, getEditedSystem, isCurrentEdit, replaceEditedSystem } from "./satellite-dialog.js";

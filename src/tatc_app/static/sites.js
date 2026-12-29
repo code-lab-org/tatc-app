@@ -6,13 +6,11 @@
 // (saveDesign) without notifying design listeners, which react to changes of
 // the satellites (see design-state.js).
 
-import { optionalNumber } from "./analysis-types.js";
-import { analysisResult, getAnalysisType } from "./analysis.js";
+import { optionalNumber } from "./analyses/options.js";
+import { analysisResult, getAnalysisType, selectedAnalysis } from "./analysis-state.js";
 import { design, onDesignChange, saveDesign } from "./design-state.js";
 import { formatError, isMapPicking, removeSelected, renderSelectableList, startMapPick, stopMapPick, uniqueName } from "./index.js";
-import { matchesTargets } from "./matchups.js";
-import { createRelay, createStation, relayLongitudes, RELAY_FIELDS, renameRelay, renderFields, STATION_FIELDS } from "./schemas.js";
-import { tasksGrid, tasksThroughStations } from "./tasking.js";
+import { createRelay, createStation, RELAY_FIELDS, relayLongitudes, renameRelay, renderFields, STATION_FIELDS } from "./schemas.js";
 import { viewer } from "./viewer.js";
 
 // data source of the sites shown on the map
@@ -183,7 +181,7 @@ function renderTargets() {
       return [
         $("<i>").addClass("fas fa-map-marker-alt mr-2"),
         $("<span>").text(targetName(target, i) + " (" + Number(target.latitude).toFixed(3) + "°, " + Number(target.longitude).toFixed(3) + "°)"),
-        $("<span>").addClass("text-muted").text(getAnalysisType() == "tasking" ? describeRequest(target) : "")
+        $("<span>").addClass("text-muted").text(selectedAnalysis().targets == "requests" ? describeRequest(target) : "")
       ];
     },
     onSelect: function(i) {
@@ -207,9 +205,8 @@ function openTargetDialog(target) {
   $("#target-dialog-title").text(target ? "Edit Target Point" : "Add Target Point");
   $("#target-ok").text(target ? "Save" : "Add");
   $("#target-error").hide();
-  $(".target-request").toggle(getAnalysisType() == "tasking");
-  // (matchups name their sites)
-  $(".target-named").toggle(_.includes(["tasking", "matchups"], getAnalysisType()));
+  $(".target-request").toggle(selectedAnalysis().targets == "requests");
+  $(".target-named").toggle(Boolean(selectedAnalysis().targets));
   if (target) {
     $("#target-latitude").val(target.latitude);
     $("#target-longitude").val(target.longitude);
@@ -338,9 +335,10 @@ export function renderSiteEntities() {
     return;
   }
   siteSource.entities.removeAll();
-  const type = getAnalysisType();
+  const { mapSites } = selectedAnalysis();
+  const shown = mapSites ? mapSites() : {};
   const visible = $("#nav-analysis-tab").hasClass("active")
-    && !(analysisResult && analysisResult.type == type);
+    && !(analysisResult && analysisResult.type == getAnalysisType());
   siteSource.show = visible;
   function addSite(latitude, longitude, name, point) {
     siteSource.entities.add({
@@ -349,14 +347,13 @@ export function renderSiteEntities() {
       label: { text: name, font: "11px sans-serif", pixelOffset: new Cesium.Cartesian2(8, 0), horizontalOrigin: Cesium.HorizontalOrigin.LEFT, style: Cesium.LabelStyle.FILL_AND_OUTLINE, outlineWidth: 2, disableDepthTestDistance: 1e12 }
     });
   }
-  if (type == "latency" || (type == "tasking" && tasksThroughStations())) {
-    // (as in the animation of each analysis)
-    const color = Cesium.Color.fromCssColorString(type == "latency" ? "#ffd166" : "#c9b8ff");
+  if (shown.stations) {
+    const color = Cesium.Color.fromCssColorString(shown.stations);
     _.forEach(design.stations, function(station) {
       addSite(station.latitude, station.longitude, station.name, { pixelSize: 9, color: color });
     });
   }
-  if (type == "latency") {
+  if (shown.relays) {
     _.forEach(design.relays, function(relay) {
       _.forEach(relayLongitudes(relay), function(longitude, i) {
         siteSource.entities.add({
@@ -366,12 +363,13 @@ export function renderSiteEntities() {
         });
       });
     });
-  } else if (type == "access" || (type == "tasking" && !tasksGrid()) || (type == "matchups" && matchesTargets())) {
+  }
+  if (shown.targets) {
     _.forEach(design.targets, function(target, i) {
       addSite(target.latitude, target.longitude, targetName(target, i), { pixelSize: 8, color: Cesium.Color.WHITE });
     });
   }
-  if (type == "matchups") {
+  if (shown.platforms) {
     _.forEach(design.platforms, function(platform) {
       if (platform.type == "radar") {
         addSite(platform.latitude, platform.longitude, platform.name, { pixelSize: 8, color: Cesium.Color.fromCssColorString("#c9b8ff") });
