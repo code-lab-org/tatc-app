@@ -20,6 +20,7 @@ from tatc_app.coincidence.schemas import (
     CoincidenceAnalysisResult,
 )
 from tatc_app.coincidence.tasks import (
+    CoincidenceSettings,
     aggregate_coincident,
     collect_fine_observations,
 )
@@ -41,8 +42,19 @@ def names(listed: str) -> list:
 
 def collect_coincident_observations(points, members, start, end, **options):
     """Collects the aggregated coincident observations of points."""
+    settings = CoincidenceSettings(
+        **{
+            "start": start,
+            "end": end,
+            "weighting": "uniform",
+            "min_platforms": 2,
+            "max_time_difference": timedelta(0),
+            "instantaneous": False,
+            **options,
+        }
+    )
     return aggregate_coincident(
-        collect_fine_observations(points, members, start, end), **options
+        collect_fine_observations(points, members, start, end), settings
     )
 
 
@@ -113,7 +125,7 @@ class CoincidenceTestCase(TatcTestCase):
             START,
             END,
             max_time_difference=HOUR,
-            systems=systems,
+            platform_systems=systems,
         )
         self.assertGreater(len(coincident), 0)
         for satellites, instruments in zip(coincident.satellite, coincident.instrument):
@@ -143,7 +155,7 @@ class CoincidenceTestCase(TatcTestCase):
             START,
             END,
             min_platforms=3,
-            systems={name: "0" for name in ["W 1", "W 2", "W 3", "W 4", "S"]},
+            platform_systems={name: "0" for name in ["W 1", "W 2", "W 3", "W 4", "S"]},
         )
         self.assertTrue(coincident.empty)
 

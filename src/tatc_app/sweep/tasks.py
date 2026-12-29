@@ -17,7 +17,7 @@ from tatc import __version__ as tatc_version
 
 from ..analysis.tasks import tag, untag
 from ..analysis.value import Totals, ValueSettings, combine_totals, total_coverage
-from ..coverage.tasks import aggregate, collect_sized_observations
+from ..coverage.tasks import collect_sized_observations
 from ..satellites import SpaceSystem, expand_members
 from ..sizing.schemas import SizingOptions
 from ..utils.serialization import to_response_json, unpack_frame
@@ -76,11 +76,7 @@ def cover_design_task(
             targets, expand_members(deserialize_systems(systems)), *period
         )
         (totals,) = total_coverage(
-            observations,
-            targets,
-            *period,
-            ValueSettings.model_validate(settings),
-            aggregate,
+            observations, targets, *period, ValueSettings.model_validate(settings)
         )
     except ValueError as exc:
         return fail_design(index, exc)

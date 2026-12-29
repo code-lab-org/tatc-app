@@ -1,6 +1,9 @@
 from datetime import datetime, timedelta, timezone
 from unittest import mock
 
+import numpy as np
+from tatc.analysis import aggregate_observations, collect_observations
+from tatc.generation import generate_points_uniform_spacing
 from tatc.schemas import (
     Agility,
     CircularOrbit,
@@ -25,6 +28,7 @@ from tatc.schemas import (
 from tatc_app import limits
 from tatc_app.analysis import endpoints
 from tatc_app.analysis.schemas import EventResponseOptions, MemberValueOptions
+from tatc_app.analysis.value import merge_periods
 from tatc_app.coincidence.schemas import (
     CoincidenceAnalysisRequest,
     CoincidenceAnalysisResult,
@@ -47,11 +51,13 @@ from tatc_app.matchups.schemas import (
     Site,
     Waypoint,
 )
+from tatc_app.satellites import generate_members
 from tatc_app.tasking.schemas import (
     ImagingRequest,
     TaskingAnalysisRequest,
     TaskingAnalysisResult,
 )
+from tatc_app.utils.serialization import empty_frame
 
 from .base import TatcTestCase
 
@@ -372,6 +378,31 @@ class MemberValueTestCase(TatcTestCase):
         )
         everything = self.coverage(satellites=[pointed, other])
         self.assertLess(value.design.responded, everything.event_response.responded)
+
+    def test_merged_periods(self):
+        # the same periods as the observations aggregated by TAT-C
+        points = generate_points_uniform_spacing(3000e3)
+        observations = collect_observations(
+            points,
+            [*generate_members(self.constellation), self.satellite],
+            START,
+            START + 24 * HOUR,
+            instrument_index=None,
+        )
+        for count in (len(observations), 1, 0):
+            subset = observations.iloc[:count]
+            periods = merge_periods(subset)
+            aggregated = aggregate_observations(subset)
+            self.assertEqual(len(periods), len(aggregated))
+            for column in ("target_hash", "start", "end"):
+                self.assertEqual(list(periods[column]), list(aggregated[column]))
+            np.testing.assert_array_equal(
+                periods["revisit"], aggregated["revisit"].dt.total_seconds()
+            )
+        # (columns of no type)
+        self.assertTrue(merge_periods(empty_frame(subset.columns)).empty)
+        # (some overlap)
+        self.assertLess(len(merge_periods(observations)), len(observations))
 
     def test_only_member(self):
         # nothing is observed without the only satellite
