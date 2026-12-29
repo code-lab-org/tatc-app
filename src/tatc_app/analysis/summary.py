@@ -272,7 +272,7 @@ def summarize_coverage(
     )
 
 
-def summarize_sufficiency(  # pylint: disable=too-many-arguments,too-many-locals
+def summarize_sufficiency(
     points: pd.DataFrame,
     local_time_samples: np.ndarray,
     weighting: Weighting,

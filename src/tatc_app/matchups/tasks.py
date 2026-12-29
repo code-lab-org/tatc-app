@@ -537,7 +537,7 @@ def _summarize_satellites(
     return summaries
 
 
-def summarize_matchups(  # pylint: disable=too-many-arguments
+def summarize_matchups(
     points: gpd.GeoDataFrame,
     matchups: pd.DataFrame,
     flights: List[FlightPath],
@@ -640,7 +640,7 @@ def _get_metrics(summary: MatchupSummary) -> ValueMetrics:
     return ValueMetrics(**metrics)
 
 
-def value_members(  # pylint: disable=too-many-arguments
+def value_members(
     design: MatchupSummary,
     valued: List[ValuedMember],
     points: gpd.GeoDataFrame,
@@ -729,7 +729,7 @@ def _build_timeline(
 
 
 @app.task
-def combine_matchups_task(  # pylint: disable=too-many-locals
+def combine_matchups_task(
     results: list, points: str, coverage: str, settings: dict
 ) -> str:
     """

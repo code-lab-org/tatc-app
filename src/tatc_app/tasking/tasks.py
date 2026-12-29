@@ -370,7 +370,7 @@ def _get_metrics(summary: TaskingSummary) -> ValueMetrics:
     )
 
 
-def value_members(  # pylint: disable=too-many-arguments
+def value_members(
     scheduler: TaskingScheduler,
     design: TaskingSummary,
     valued: List[ValuedMember],
@@ -417,7 +417,7 @@ def _to_images(images: gpd.GeoDataFrame) -> List[Image]:
         columns={"platform_alt": "elevation"}
     )
     frame["slew_time"] = seconds(frame["slew_time"])
-    columns = [column for column in Image.model_fields if column in frame]
+    columns = frame.columns.intersection(list(Image.model_fields))
     return [
         Image(**{key: None if pd.isna(value) else value for key, value in row.items()})
         for row in frame[columns].to_dict("records")

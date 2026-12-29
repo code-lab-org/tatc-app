@@ -517,6 +517,13 @@ from the project root:
 black .
 isort .
 ```
+Pylint checks the Python code (with the rules in `pyproject.toml`), and ESLint
+the JavaScript (with those in `eslint.config.mjs`), which needs
+[Node.js](https://nodejs.org) but no other installation:
+```shell
+pylint src/tatc_app
+npx eslint@10.17.0 src/tatc_app/static
+```
 
 ### Changelog
 

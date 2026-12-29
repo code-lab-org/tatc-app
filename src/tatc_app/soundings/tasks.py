@@ -89,7 +89,7 @@ class SoundingSettings(CoverageSettings):
     reflection_step: timedelta
 
 
-def collect_soundings(  # pylint: disable=too-many-arguments
+def collect_soundings(
     satellite: Satellite,
     index: int,
     start: datetime,
@@ -325,7 +325,7 @@ def _shares(values: np.ndarray, edges: np.ndarray) -> List[float]:
     return (counts / max(1, len(values))).tolist()
 
 
-def count_soundings(  # pylint: disable=too-many-arguments
+def count_soundings(
     soundings: pd.DataFrame,
     sources: List[SoundingSource],
     in_region: np.ndarray,

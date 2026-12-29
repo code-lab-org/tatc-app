@@ -385,7 +385,7 @@ def _fit_payload(
     return _build_payload(carried, spacecraft, orbit, request), omitted
 
 
-def _build_satellite(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+def _build_satellite(
     system: SatelliteSystem,
     spacecraft: Spacecraft,
     orbit: AllOrbits,

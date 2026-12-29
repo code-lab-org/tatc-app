@@ -71,7 +71,7 @@ class Flow:
     model: DataFlow
 
     @classmethod
-    def of(  # pylint: disable=too-many-arguments
+    def of(
         cls,
         contacts: pd.DataFrame,
         satellites: List[Satellite],

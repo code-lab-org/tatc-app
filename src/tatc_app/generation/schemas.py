@@ -106,7 +106,8 @@ class PointGenerator(CamelModel):
     )
     mask: Optional[Mask] = Field(
         None,
-        description="Mask to limit the extent of generated points. Allows ISO 3166-1 alpha-3 country codes.",
+        description="Mask to limit the extent of generated points. Allows ISO "
+        "3166-1 alpha-3 country codes.",
         examples=[Polygon(**mapping(box(-180, -90, 180, 90)))],
     )
 
@@ -153,7 +154,8 @@ class CellGenerator(CamelModel):
     )
     mask: Optional[Mask] = Field(
         None,
-        description="Mask to limit the extent of generated cells. Allows ISO 3166-1 alpha-3 country codes.",
+        description="Mask to limit the extent of generated cells. Allows ISO "
+        "3166-1 alpha-3 country codes.",
         examples=[Polygon(**mapping(box(-180, -90, 180, 90)))],
     )
     strips: Optional[CellStrips] = Field(

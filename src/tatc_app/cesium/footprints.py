@@ -141,7 +141,7 @@ def _footprint_runs(
     return runs
 
 
-def _footprint_polygon_packets(  # pylint: disable=too-many-arguments,too-many-locals
+def _footprint_polygon_packets(
     identifier: str,
     name: str,
     footprints: Sequence[Tuple[float, Sequence[Sequence[Sequence[float]]]]],
@@ -227,7 +227,7 @@ def _footprint_polygon_packets(  # pylint: disable=too-many-arguments,too-many-l
                 [
                     when(lower, upper)
                     for lower, upper in _merge_intervals(
-                        [(lower, upper) for lower, upper, *_ in samples]
+                        [sample[:2] for sample in samples]
                     )
                 ],
             )

@@ -271,13 +271,13 @@ def _index_records(records: list[dict] | None) -> dict[int, dict]:
     return index
 
 
-class CelestrakCatalog:  # pylint: disable=too-many-instance-attributes
+class CelestrakCatalog:
     """
     Catalog of a CelesTrak group, downloaded at most once every two hours,
     and of other objects, each queried at most once every two hours.
     """
 
-    def __init__(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    def __init__(
         self,
         group: str = "active",
         cache_dir: str | os.PathLike | None = None,

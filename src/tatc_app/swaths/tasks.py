@@ -133,7 +133,7 @@ class SwathSettings(AnalysisSettings):
         return None if self.region is None else shape(self.region)
 
 
-def analyze_window(  # pylint: disable=too-many-locals
+def analyze_window(
     members: list,
     times: pd.DatetimeIndex,
     window_end: datetime,
@@ -239,7 +239,7 @@ def _swath_segments(
     return swaths[SWATH_COLUMNS]
 
 
-def _region_observations(  # pylint: disable=too-many-arguments
+def _region_observations(
     region: Union[Polygon, MultiPolygon],
     members: list,
     own_times: pd.DatetimeIndex,

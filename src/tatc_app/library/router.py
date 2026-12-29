@@ -90,6 +90,9 @@ def check_capacity(table: str, user: User) -> None:
 
 
 def not_found(kind: str) -> HTTPException:
+    """
+    Gets the error of a design or run that a user does not have.
+    """
     return HTTPException(status_code=404, detail=f"{kind} not found.")
 
 

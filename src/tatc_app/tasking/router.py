@@ -184,6 +184,7 @@ def _tasking_packets(result: TaskingAnalysisResult) -> List[dict]:
     packets = []
     for i, feature in enumerate(result.requests.features):
         status = feature.properties["status"]
+        # pylint: disable-next=unbalanced-tuple-unpacking
         [packet] = site_packets(
             "tgt",
             [

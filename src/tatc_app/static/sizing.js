@@ -15,10 +15,10 @@ const requests = latestRequests();
 const LIFETIME_LIMIT = 200;
 
 const VIOLATIONS = {
-  decay: function(size) {
+  decay: function() {
     return "Its orbit decays before the end of its life.";
   },
-  disposal: function(size) {
+  disposal: function() {
     return "It stays in orbit too long after its life: lower its orbit, or add propulsion.";
   },
   power: function(size, excess) {

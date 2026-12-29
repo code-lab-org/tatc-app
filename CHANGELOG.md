@@ -36,6 +36,7 @@ by `__version__` in `src/tatc_app/__init__.py`.
   Results are the same. Update the server and workers together.
 - The Docker images and CI install the versions of dependencies in `constraints.txt`,
   so rebuilding a release installs the same ones.
+- CI checks the Python code with pylint and the JavaScript code with ESLint.
 - Browser tests run on four machines in CI, each with a quarter of the tests
   (`TATC_BROWSER_SHARD`, such as `1/4`), and those marked `no_globe`, such as tests
   of forms, do not draw the globe.
