@@ -434,6 +434,11 @@ function initializeDrawer() {
   });
 }
 
+// Shows a status message that fades after a while.
+export function flashStatus(element, text) {
+  element.stop(true, true).text(text).show().delay(4000).fadeOut();
+}
+
 // Sets up this module once the page has loaded (see main.js).
 export function setupIndex() {
   initializeDrawer();

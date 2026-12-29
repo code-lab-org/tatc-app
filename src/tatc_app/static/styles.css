@@ -208,7 +208,7 @@ input:invalid { background-color: #fcc; }
 .dark-panel .page-link:hover { color: #fff; background-color: rgba(255, 255, 255, 0.12); border-color: rgba(255, 255, 255, 0.2); }
 .dark-panel .page-item.active .page-link { color: #fff; background-color: #007bff; border-color: #007bff; }
 .dark-panel .page-item.disabled .page-link { color: #6c757d; background-color: transparent; border-color: rgba(255, 255, 255, 0.12); }
-/* summaries of results (summary.js), in the results and saved runs dialogs:
+/* summaries of results (summary.js and charts.js), in the results and saved runs dialogs:
    tokens of the dark surface (the dialog, #212529) and of the one data series */
 #results-summary, #runs-compare {
   --summary-series: #3987e5;
@@ -275,10 +275,10 @@ input:invalid { background-color: #fcc; }
 .summary-tooltip-label { color: var(--summary-text-secondary); }
 .summary-data summary { font-size: 75%; color: var(--summary-text-secondary); cursor: pointer; }
 .summary-data table { max-width: 24rem; }
-/* the contacts of each ground station (summary.js) */
+/* tables of summaries, such as the contacts of each ground station (summary.js) */
 .summary-stations { max-height: 18em; overflow-y: auto; margin-bottom: 8px; }
 .tasking-key { display: inline-block; width: 9px; height: 9px; border: 1px solid #000; border-radius: 50%; margin-right: 6px; }
-/* the legend of comparison charts, and line keys of series (summary.js) */
+/* the legend of comparison charts, and line keys of series (charts.js) */
 .summary-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 4px 0; font-size: 80%; color: var(--summary-text); }
 .summary-legend-item { display: inline-flex; align-items: center; gap: 6px; }
 .summary-line-key { display: inline-block; width: 14px; height: 2px; border-radius: 1px; flex: none; }

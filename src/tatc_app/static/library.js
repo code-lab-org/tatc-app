@@ -4,12 +4,15 @@
 // comparison (with the current results), and running again of analysis runs
 // of the Analysis tab.
 
+import { analysisResult, getAnalysisType } from "./analysis-state.js";
 import { ANALYSES } from "./analysis-types.js";
-import { analysisResult, getAnalysisType, setAnalysisInputs, startAnalysis } from "./analysis.js";
+import { setAnalysisInputs, startAnalysis } from "./analysis.js";
+import { comparisonChart } from "./charts.js";
 import { design, exportDesign, importDesign } from "./design-state.js";
-import { durationUnit, formatDuration, formatError, formatKilometers, formatShare, formatValue, formatVolume, sendJson } from "./index.js";
-import { comparisonChart } from "./summary.js";
+import { durationUnit, flashStatus, formatDuration, formatError, formatKilometers, formatShare, formatValue, formatVolume, sendJson } from "./index.js";
+import { loadSavedDesignRef, onSavedDesignChange, savedDesignRef, setSavedDesignRef } from "./saved-design.js";
 import { COVERAGE_TERMS } from "./terms.js";
+
 
 // --- Helpers ---
 
@@ -26,41 +29,7 @@ function actionButton(icon, label, onClick) {
     .on("click", onClick);
 }
 
-// Shows a status message that fades after a while.
-export function flashStatus(element, text) {
-  element.stop(true, true).text(text).show().delay(4000).fadeOut();
-}
-
 // --- Saved designs ---
-
-const SAVED_DESIGN_KEY = "tatc-saved-design";
-// the saved design ({id, name}) last opened or saved, which the current
-// design updates (and runs save under); null for a design that is not saved
-let savedDesignRef = null;
-
-export function setSavedDesignRef(ref) {
-  savedDesignRef = ref;
-  renderRunDesign();
-  renderDesignUpdate();
-  try {
-    if (ref) {
-      window.localStorage.setItem(SAVED_DESIGN_KEY, JSON.stringify(ref));
-    } else {
-      window.localStorage.removeItem(SAVED_DESIGN_KEY);
-    }
-  } catch {
-    // storage may be unavailable (for example, in a private window)
-  }
-}
-
-function loadSavedDesignRef() {
-  try {
-    const ref = JSON.parse(window.localStorage.getItem(SAVED_DESIGN_KEY));
-    savedDesignRef = ref && ref.id && ref.name ? ref : null;
-  } catch {
-    savedDesignRef = null;
-  }
-}
 
 // A default name of the current design, from its satellites.
 function defaultDesignName() {
@@ -166,141 +135,6 @@ const CURRENT_RUN = "current";
 let savedDesigns = [];
 const collapsedGroups = {};
 
-// The metrics of the event response of runs (that assess it).
-const RESPONSE_METRICS = [
-  { label: "Events answered by the deadline", optional: true, value: function(s) { return s.event_response && s.event_response.within_deadline; }, kind: "share" },
-  { label: "Response deadline", optional: true, value: function(s) { return s.event_response && s.event_response.deadline; }, kind: "duration" },
-  { label: "Mean response time", optional: true, value: function(s) { return s.event_response && s.event_response.response && s.event_response.response.mean; }, kind: "duration" },
-  { label: "Median 90th percentile response time", optional: true, value: function(s) { return s.event_response && s.event_response.response_p90 && s.event_response.response_p90.median; }, kind: "duration" },
-  { label: "Events answered in the period", optional: true, value: function(s) { return s.event_response && s.event_response.responded; }, kind: "share" }
-];
-
-// The metrics of runs of coverage-like analyses (see `COVERAGE_TERMS`).
-function coverageRunMetrics(terms) {
-  const twice = terms.twice.charAt(0).toUpperCase() + terms.twice.slice(1);
-  const revisit = terms.revisit.replace(/^Mean /, "");
-  return {
-    rows: [
-      { label: terms.observed, value: function(s) { return s.observed; }, kind: "share" },
-      { label: twice, value: function(s) { return s.revisited; }, kind: "share" },
-      { label: terms.revisit, value: function(s) { return s.revisit && s.revisit.mean; }, kind: "duration" },
-      { label: "Median " + revisit, value: function(s) { return s.revisit && s.revisit.median; }, kind: "duration" },
-      { label: "90th percentile " + revisit, value: function(s) { return s.revisit && s.revisit.p90; }, kind: "duration" },
-      { label: terms.access, value: function(s) { return s.access && s.access.mean; }, kind: "duration" },
-      // sampling sufficiency (of runs that assess it)
-      { label: "Meets target sampling error", optional: true, value: function(s) { return s.sufficiency && s.sufficiency.sufficient; }, kind: "share" },
-      { label: "Median sampling error (% of σ)", optional: true, value: function(s) { return s.sufficiency && s.sufficiency.relative_error && s.sufficiency.relative_error.median; }, kind: "share" },
-      { label: "Median effective samples", optional: true, value: function(s) { return s.sufficiency && s.sufficiency.effective_samples && s.sufficiency.effective_samples.median; }, kind: "number" },
-      { label: "90th percentile longest gap", optional: true, value: function(s) { return s.sufficiency && s.sufficiency.max_gap && s.sufficiency.max_gap.p90; }, kind: "duration" },
-      { label: "Local time-of-day coverage", optional: true, value: function(s) { return s.sufficiency && s.sufficiency.local_time_coverage; }, kind: "share" },
-      // ground sample sizes (of runs that size them)
-      { label: "Median ground sample size", optional: true, value: function(s) { return s.sample_size && s.sample_size.median && s.sample_size.median.median; }, kind: "length" },
-      { label: "Max. sample size required", optional: true, value: function(s) { return s.sample_size && s.sample_size.max_sample_size; }, kind: "length" },
-      ...RESPONSE_METRICS,
-      { label: "Analysis period", value: function(s) { return _.last(s.coverage.times); }, kind: "duration" },
-      { label: "Points", value: function(s) { return s.points; }, kind: "count" }
-    ]
-  };
-}
-
-// The rows of the comparison of runs of each analysis with a summary (the
-// first is the headline metric, shown in the list of runs): {label,
-// value(summary), kind} (a share, duration, number, length in meters, or
-// count), and whether a row is `optional` (shown only if a run has a value).
-const RUN_METRICS = {
-  // (the best of the designs of a sweep, by each metric)
-  sweep: {
-    rows: [
-      { label: "Designs", value: function(s) { return s.designs.length; }, kind: "count" },
-      { label: "Largest region observed", value: function(s) { return bestDesign(s, "metrics.observed", _.max); }, kind: "share" },
-      { label: "Shortest mean revisit time", value: function(s) { return bestDesign(s, "metrics.revisit", _.min); }, kind: "duration" },
-      { label: "Shortest mean response time", optional: true, value: function(s) { return bestDesign(s, "metrics.response", _.min); }, kind: "duration" },
-      { label: "Lowest cost", optional: true, value: function(s) { return bestDesign(s, "size.cost.total", _.min); }, kind: "number" },
-      { label: "Points", value: function(s) { return s.points; }, kind: "count" }
-    ]
-  },
-  coverage: coverageRunMetrics(COVERAGE_TERMS.coverage),
-  coincidence: coverageRunMetrics(COVERAGE_TERMS.coincidence),
-  soundings: {
-    rows: [
-      { label: "Soundings each day", value: function(s) { return s.soundings.per_day; }, kind: "number" },
-      { label: "Soundings in the region", value: function(s) { return s.soundings.in_region; }, kind: "count" },
-      { label: "Radius of a sounding", value: function(s) { return s.soundings.radius; }, kind: "length" }
-    ].concat(coverageRunMetrics(COVERAGE_TERMS.soundings).rows)
-  },
-  // (swaths over a region)
-  swaths: {
-    curveTerms: COVERAGE_TERMS.region,
-    rows: [
-      { label: "Area observed", value: function(s) { return s.covered; }, kind: "share" },
-      { label: "Observations of the region", value: function(s) { return s.observations; }, kind: "count" },
-      { label: "Mean revisit time", value: function(s) { return s.revisit && s.revisit.mean; }, kind: "duration" },
-      { label: "90th percentile revisit time", value: function(s) { return s.revisit && s.revisit.p90; }, kind: "duration" },
-      { label: "Longest gap", value: function(s) { return s.max_gap; }, kind: "duration" },
-      { label: "Area in common", optional: true, value: function(s) { return s.coincidence && s.coincidence.common; }, kind: "share" },
-      { label: "Coincident footprints", optional: true, value: function(s) { return s.coincidence && s.coincidence.pairs; }, kind: "count" },
-      { label: "Region area (km²)", value: function(s) { return s.area; }, kind: "number" },
-      { label: "Analysis period", value: function(s) { return _.last(s.coverage.times); }, kind: "duration" }
-    ]
-  },
-  latency: {
-    rows: [
-      { label: "Region downlinked", value: function(s) { return s.downlinked; }, kind: "share" },
-      { label: "Mean latency", value: function(s) { return s.latency && s.latency.mean; }, kind: "duration" },
-      { label: "Median latency", value: function(s) { return s.latency && s.latency.median; }, kind: "duration" },
-      { label: "90th percentile latency", value: function(s) { return s.latency && s.latency.p90; }, kind: "duration" },
-      { label: "Ground stations", optional: true, value: function(s) { return s.stations && s.stations.length; }, kind: "count" },
-      { label: "Contacts", value: function(s) { return s.contacts; }, kind: "count" },
-      { label: "Relays", optional: true, value: function(s) { return s.relays && s.relays.length; }, kind: "count" },
-      { label: "Downlinked through relays", optional: true, value: function(s) { return s.routes && s.routes.relayed; }, kind: "share" },
-      { label: "Downlinked through crosslinks", optional: true, value: function(s) { return s.routes && s.routes.crosslinked; }, kind: "share" },
-      { label: "Data delivered", optional: true, value: function(s) { return s.data_flow && s.data_flow.delivered; }, kind: "volume" },
-      { label: "Data lost", optional: true, value: function(s) { return s.data_flow && s.data_flow.lost; }, kind: "volume" },
-      { label: "Mean contact duration", value: function(s) { return s.contact_duration; }, kind: "duration" },
-      ...RESPONSE_METRICS,
-      { label: "Points", value: function(s) { return s.points; }, kind: "count" }
-    ]
-  },
-  matchups: {
-    rows: [
-      { label: "Sites matched", optional: true, value: function(s) { return s.sites ? s.matched_sites / s.sites : null; }, kind: "share" },
-      { label: "Matchups of each site in a day", optional: true, value: function(s) { return s.site_matchups_per_day; }, kind: "number" },
-      { label: "Mean time between matchups of a site", optional: true, value: function(s) { return s.site_interval && s.site_interval.mean; }, kind: "duration" },
-      { label: "Sites", optional: true, value: function(s) { return s.sites || null; }, kind: "count" },
-      { label: "Radars matched", optional: true, value: function(s) { return s.radars ? s.matched_radars / s.radars : null; }, kind: "share" },
-      { label: "Matchups of each radar in a day", optional: true, value: function(s) { return s.radar_matchups_per_day; }, kind: "number" },
-      { label: "Radar coverage observed in a matchup", optional: true, value: function(s) { return s.radar_share; }, kind: "share" },
-      { label: "Radars", optional: true, value: function(s) { return s.radars || null; }, kind: "count" },
-      { label: "Matchups with aircraft", optional: true, value: function(s) { return s.flights ? s.flight_matchups : null; }, kind: "count" },
-      { label: "Flight paths matched", optional: true, value: function(s) { return s.flight_share; }, kind: "share" },
-      { label: "Satellites", value: function(s) { return s.satellites.length; }, kind: "count" },
-      { label: "Analysis period", value: function(s) { return s.duration; }, kind: "duration" }
-    ]
-  },
-  tasking: {
-    rows: [
-      { label: "Requests imaged", value: function(s) { return s.completion; }, kind: "share" },
-      { label: "Priority imaged", value: function(s) { return s.priority_share; }, kind: "share" },
-      { label: "Requests", value: function(s) { return s.requests; }, kind: "count" },
-      { label: "Requests within reach", value: function(s) { return s.reachable; }, kind: "count" },
-      { label: "Images", value: function(s) { return s.imaged; }, kind: "count" },
-      { label: "Mean wait for an image", value: function(s) { return s.wait && s.wait.mean; }, kind: "duration" },
-      { label: "90th percentile wait for an image", value: function(s) { return s.wait && s.wait.p90; }, kind: "duration" },
-      { label: "Images delivered", optional: true, value: function(s) { return s.delivered; }, kind: "count" },
-      { label: "Mean wait for delivery", optional: true, value: function(s) { return s.response && s.response.mean; }, kind: "duration" },
-      { label: "Mean turn to a target", value: function(s) { return s.slew_time; }, kind: "duration" },
-      { label: "Satellites", value: function(s) { return s.satellites.length; }, kind: "count" },
-      { label: "Analysis period", value: function(s) { return s.duration; }, kind: "duration" }
-    ]
-  }
-};
-
-// Gets the best value (by `_.min` or `_.max`) of a metric of the designs of a
-// sweep, if any has one.
-function bestDesign(summary, path, best) {
-  return best(_.reject(_.map(summary.designs, path), _.isNil));
-}
-
 function formatMetric(value, kind, unit) {
   if (value === null || value === undefined) {
     return "–";
@@ -340,11 +174,6 @@ function renderRunDesign() {
   } else {
     note.text("Runs save under no design: save the design (Design tab, Saved) to save runs under it.");
   }
-}
-
-// Tests whether the comparison of runs of an analysis is available.
-export function canCompareRuns(type) {
-  return Boolean(RUN_METRICS[type]);
 }
 
 function runColor(id) {
@@ -520,7 +349,7 @@ function runMetricCell(run, metrics) {
 
 function renderRuns() {
   const type = getAnalysisType();
-  const metrics = RUN_METRICS[type];
+  const metrics = ANALYSES[type].runMetrics;
   $("#runs-metric").text(metrics ? metrics.rows[0].label : "");
   const current = currentRun();
   $("#runs-empty").toggle(savedRuns.length == 0 && !current);
@@ -559,8 +388,7 @@ function renderRuns() {
     }
     _.forEach(group.runs, function(run) {
       const actions = $("<td>").addClass("library-actions");
-      // (a sweep's summary has all of its results)
-      if (type == "sweep") {
+      if (ANALYSES[type].showsSavedRuns) {
         actions.append(actionButton("fas fa-table", "Show the designs of " + run.name, function() { showRun(run); }));
       }
       actions.append(
@@ -601,7 +429,7 @@ function toggleCompared(id, compare) {
 function renderComparison() {
   const container = $("#runs-compare").empty();
   const type = getAnalysisType();
-  const metrics = RUN_METRICS[type];
+  const metrics = ANALYSES[type].runMetrics;
   const all = comparableRuns();
   if (!metrics || all.length == 0) {
     return;
@@ -785,6 +613,10 @@ function saveRun(errorElement) {
 export function setupLibrary() {
   loadSavedDesignRef();
   renderRunDesign();
+  onSavedDesignChange(function() {
+    renderRunDesign();
+    renderDesignUpdate();
+  });
   $("#designs-open").click(function() {
     $("#designs-error").hide();
     renderDesignUpdate();

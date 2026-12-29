@@ -2,8 +2,7 @@
 // one (coverage, coincidence, and latency), or else its outline (swaths over
 // a region).
 
-import { ANALYSES } from "./analysis-types.js";
-import { getAnalysisType } from "./analysis.js";
+import { selectedAnalysis } from "./analysis-state.js";
 import { formatError, isMapPicking, latestRequests, onSignedIn, postJson, startMapPick, stopMapPick } from "./index.js";
 import { viewer } from "./viewer.js";
 
@@ -128,10 +127,9 @@ function showRegionGrid(show) {
   gridCellOutlines.show = show;
 }
 
-// Tests whether the selected analysis samples a grid of the region (see
-// `ANALYSES`).
+// Tests whether the selected analysis samples a grid of the region.
 function regionUsesGrid() {
-  return _.get(ANALYSES, [getAnalysisType(), "grid"], true);
+  return selectedAnalysis().grid !== false;
 }
 
 // Shows (generating them if needed) or hides the region and its grid, or its

@@ -2,7 +2,7 @@
 // forms (schemas.js) or JSON, validates it, and searches CelesTrak for
 // orbital elements.
 
-import { chosenInstrumentColors, defaultInstrumentColor, design, notifyDesignChange, renderSatelliteList, selectedSatellite, validateItem, validateSystem } from "./design-state.js";
+import { chosenInstrumentColors, defaultInstrumentColor, design, notifyDesignChange, onSatelliteOpen, renderSatelliteList, selectedSatellite, validateItem, validateSystem } from "./design-state.js";
 import { formatError, formatNumber, latestRequests, uniqueName } from "./index.js";
 import { elementsToOmm } from "./omm.js";
 import { ATTITUDE_SPECS, changeAttitudeType, changeInstrumentType, changeType, createDefault, createInstrument, DATA_FIELDS, INSTRUMENT_SPECS, instrumentType, isSizedByElevation, ORBIT_SPECS, PLATFORM_SPECS, renderFields, SPACECRAFT_FIELDS, specKeys, specOf } from "./schemas.js";
@@ -44,7 +44,7 @@ export function replaceEditedSystem(system, selectedInstrument) {
 }
 
 // (optionally at another tab than the general one, by the name of its element)
-export function openSatelliteDialog(tab) {
+function openSatelliteDialog(tab) {
   const item = design.satellites[selectedSatellite];
   if (!item) {
     return;
@@ -60,8 +60,7 @@ export function openSatelliteDialog(tab) {
   // the form (and JSON) are rendered first, so that leaving the JSON tab
   // (open when the dialog last closed) has no JSON to apply
   renderSatelliteForm();
-  // (as a click handler, it is passed an event)
-  $(_.isString(tab) ? tab : "#satellite-general-tab").tab("show");
+  $(tab || "#satellite-general-tab").tab("show");
   showValidation(item.validation);
   $("#satellite-dialog").modal("show");
 }
@@ -406,6 +405,7 @@ function queryCelestrak() {
 
 // Sets up this module once the page has loaded (see main.js).
 export function setupSatelliteDialog() {
+  onSatelliteOpen(openSatelliteDialog);
   _.forEach(PLATFORM_SPECS, function(spec, type) {
     $("#satellite-type").append($("<option>").val(type).text(spec.label));
   });

@@ -2,14 +2,16 @@
 // to them, of the Analysis tab, and the results: the schedule of images, and
 // what became of each request.
 
-import { InputError, inputNumber, memberValueExtras, optionalNumber, timelineExtras } from "./analysis-types.js";
-import { getAnalysisPeriod, refreshAnalysisInputs } from "./analysis.js";
-import { design } from "./design-state.js";
-import { durationUnit, formatDuration, formatShare, formatValue, showResultsTable } from "./index.js";
-import { getPointsSpec } from "./region.js";
-import { renderSiteEntities, targetName } from "./sites.js";
-import { appendTable, distributionDetail, histogramChart, renderMemberValue, scheduleChart, statTile } from "./summary.js";
-import { viewer } from "./viewer.js";
+import { getAnalysisPeriod, refreshAnalysisInputs } from "../analysis-state.js";
+import { histogramChart, scheduleChart } from "../charts.js";
+import { design } from "../design-state.js";
+import { durationUnit, formatDuration, formatShare, formatValue, showResultsTable } from "../index.js";
+import { getPointsSpec } from "../region.js";
+import { renderSiteEntities, targetName } from "../sites.js";
+import { appendTable, distributionDetail, renderMemberValue, statTile } from "../summary.js";
+import { viewer } from "../viewer.js";
+import { InputError, inputNumber, optionalNumber, readMemberValue, writeMemberValue } from "./options.js";
+import { memberValueExtras, timelineExtras } from "./results.js";
 
 const STATUSES = {
   imaged: "Imaged",
@@ -21,20 +23,20 @@ const STATUSES = {
 
 // Tests whether to request an image of each point of the grid of the region,
 // rather than of the target points of the design.
-export function tasksGrid() {
+function tasksGrid() {
   return $("#tasking-requests").val() == "grid";
 }
 
 // Tests whether satellites receive requests and deliver images through the
 // ground stations of the design.
-export function tasksThroughStations() {
+function tasksThroughStations() {
   return $("#tasking-stations-enabled").is(":checked");
 }
 
 // Shows the lists of targets and stations that the inputs use.
-export function updateTaskingPanels(selected) {
-  $("#targets-panel").toggle(!selected || !tasksGrid());
-  $("#stations-panel").toggle(!selected || tasksThroughStations());
+function updateTaskingPanels() {
+  $("#targets-panel").toggle(!tasksGrid());
+  $("#stations-panel").toggle(tasksThroughStations());
   $("#tasking-stations-options").toggle(tasksThroughStations());
 }
 
@@ -69,7 +71,7 @@ function readTargets() {
   });
 }
 
-export function readTasking(base) {
+function readTasking(base) {
   const acceleration = optionalNumber("#tasking-acceleration");
   if (acceleration !== null && !(acceleration > 0)) {
     throw new InputError("The acceleration must be positive (or blank).");
@@ -98,7 +100,7 @@ export function readTasking(base) {
 }
 
 // (target points and stations are those of the design of the request)
-export function writeTasking(request) {
+function writeTasking(request) {
   const agility = request.agility || {};
   const text = function(value) { return _.isNil(value) ? "" : inputNumber(value); };
   $("#tasking-requests").val(_.isArray(request.requests) ? "targets" : "grid");
@@ -114,6 +116,26 @@ export function writeTasking(request) {
 }
 
 // --- Results ---
+
+// The metrics of the value of members (see `renderMemberValue`), and what their
+// mean times are of.
+function taskingValueMetrics(value) {
+  const given = function(key) { return _.isNumber(value.design[key]); };
+  // (the share of priority is that of requests if all have the same)
+  const priorities = _.some([value.design].concat(_.map(value.members, "without")), function(m) {
+    return Math.abs(m.priority_share - m.imaged) > 1e-9;
+  });
+  return _.filter([
+    { key: "priority_share", label: "Priority imaged", kind: "share", shown: priorities },
+    { key: "imaged", label: "Requests imaged", kind: "share", shown: true },
+    { key: "delivered", label: "Images delivered (of requests)", kind: "share", shown: given("delivered") },
+    { key: "reachable", label: "Requests within reach", kind: "share", shown: true },
+    { key: "wait", label: "Mean wait for an image", kind: "duration", shown: true },
+    { key: "response", label: "Mean wait for delivery", kind: "duration", shown: given("delivered") }
+  ], "shown");
+}
+const TASKING_VALUE_NOTE = "Each row is a new schedule of every request by the others, which is not always the best, so it may even gain a little. " +
+    "Mean times are of the requests that are still imaged (or delivered), so they may improve as fewer are: read them with the shares.";
 
 function renderTaskingSummary(container, analysis, onSelect) {
   const result = analysis.result;
@@ -194,7 +216,7 @@ function renderTaskingSummary(container, analysis, onSelect) {
       ];
     }));
   if (summary.member_value) {
-    renderMemberValue(root, summary.member_value, "tasking");
+    renderMemberValue(root, summary.member_value, taskingValueMetrics(summary.member_value), TASKING_VALUE_NOTE);
   }
   root.append($("<p>").addClass("small text-muted mb-0").text(
     "Each request is scheduled in order, at the earliest time that leaves room for those before it. The schedule knows every " +
@@ -204,7 +226,7 @@ function renderTaskingSummary(container, analysis, onSelect) {
 }
 
 // Shows the schedule and the requests of results.
-export function showTaskingData(analysis, onCompare) {
+function showTaskingData(analysis, onCompare) {
   const result = analysis.result;
   const images = _.keyBy(result.images, "request");
   const stations = result.stations.length > 0;
@@ -266,7 +288,7 @@ export function showTaskingData(analysis, onCompare) {
     summary: function(container) { renderTaskingSummary(container, analysis, jump); },
     onCompare: onCompare,
     extras: timelineExtras(_.assign({}, result.opportunities, { targets: names }),
-      "Opportunities CSV", "tasking-opportunities.csv", "request").concat(memberValueExtras(result.summary, "tasking")),
+      "Opportunities CSV", "tasking-opportunities.csv", "request").concat(memberValueExtras(result.summary, "tasking", taskingValueMetrics)),
     onRowClick: function(row) {
       if (row.image_utc) {
         jump(row.image_utc);
@@ -276,9 +298,56 @@ export function showTaskingData(analysis, onCompare) {
 }
 
 // Sets up this module once the page has loaded (see main.js).
-export function setupTasking() {
+function setupTasking() {
   $("#tasking-requests, #tasking-stations-enabled").change(function() {
     refreshAnalysisInputs();
     renderSiteEntities();
   });
 }
+
+// --- Analysis type ---
+
+export const TASKING = {
+  label: "Tasking of Agile Satellites",
+  description: "Schedule of images of requested targets by satellites that turn to point at one at a time, within the field of " +
+    "regard of the first checked instrument of each. Shows the images each satellite takes, and the requests left out.",
+  region: tasksGrid,
+  grid: true,
+  endpoint: "/analyze/tasking",
+  readInputs: function(base) {
+    return _.assign(readTasking(base), { member_value: readMemberValue() });
+  },
+  writeInputs: function(request) {
+    writeTasking(request);
+    writeMemberValue(request.member_value);
+  },
+  showData: showTaskingData,
+  runMetrics: {
+    rows: [
+      { label: "Requests imaged", value: function(s) { return s.completion; }, kind: "share" },
+      { label: "Priority imaged", value: function(s) { return s.priority_share; }, kind: "share" },
+      { label: "Requests", value: function(s) { return s.requests; }, kind: "count" },
+      { label: "Requests within reach", value: function(s) { return s.reachable; }, kind: "count" },
+      { label: "Images", value: function(s) { return s.imaged; }, kind: "count" },
+      { label: "Mean wait for an image", value: function(s) { return s.wait && s.wait.mean; }, kind: "duration" },
+      { label: "90th percentile wait for an image", value: function(s) { return s.wait && s.wait.p90; }, kind: "duration" },
+      { label: "Images delivered", optional: true, value: function(s) { return s.delivered; }, kind: "count" },
+      { label: "Mean wait for delivery", optional: true, value: function(s) { return s.response && s.response.mean; }, kind: "duration" },
+      { label: "Mean turn to a target", value: function(s) { return s.slew_time; }, kind: "duration" },
+      { label: "Satellites", value: function(s) { return s.satellites.length; }, kind: "count" },
+      { label: "Analysis period", value: function(s) { return s.duration; }, kind: "duration" }
+    ]
+  },
+  // the target points are requests, with a name, priority, and window
+  targets: "requests",
+  mapSites: function() {
+    // (as in the animation)
+    return { stations: tasksThroughStations() ? "#c9b8ff" : null, targets: !tasksGrid() };
+  },
+  legend: "#tasking-legend",
+  updateLegend: function(result) {
+    $("#tasking-legend-stations").toggle(result.stations.length > 0);
+  },
+  updatePanels: updateTaskingPanels,
+  setup: setupTasking
+};

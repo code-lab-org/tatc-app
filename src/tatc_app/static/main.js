@@ -3,23 +3,21 @@
 // modules in order, then loads the stored design (or the default design) and
 // validates its satellites once signed in.
 
+import { findFront } from "./analyses/sweep.js";
 import { setupAnalysis } from "./analysis.js";
 import { setupCatalog } from "./catalog.js";
+import { comparisonChart, coverageChart, histogramChart } from "./charts.js";
 import { addSatellites, design, loadInitialDesign, setupDesignState, validateUnknownItems } from "./design-state.js";
 import { setupDisplay } from "./display.js";
 import { setupFilter } from "./filter.js";
 import { onSignedIn, setupIndex } from "./index.js";
-import { setupLibrary } from "./library.js";
+import { openRunsDialog, setupLibrary } from "./library.js";
 import { setupPreview } from "./preview.js";
 import { cancelRegionGrid, generateRegionGrid, gridPoints, regionOutline, setupRegion } from "./region.js";
 import { setupSatelliteDialog } from "./satellite-dialog.js";
 import { addTarget, renderStations, setupSites } from "./sites.js";
-import { setupMatchups } from "./matchups.js";
 import { setupSizing } from "./sizing.js";
-import { findFront, setupSweep } from "./sweep.js";
 import { setupStationCatalog } from "./station-catalog.js";
-import { setupTasking } from "./tasking.js";
-import { comparisonChart, coverageChart, histogramChart } from "./summary.js";
 import { COVERAGE_TERMS } from "./terms.js";
 
 $(function() {
@@ -34,10 +32,7 @@ $(function() {
   setupRegion();
   setupSites();
   setupStationCatalog();
-  setupSweep();
-  setupTasking();
-  setupMatchups();
-  setupAnalysis();
+  setupAnalysis(openRunsDialog);
   setupLibrary();
   loadInitialDesign();
   onSignedIn(validateUnknownItems);
