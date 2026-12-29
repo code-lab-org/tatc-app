@@ -400,7 +400,16 @@ This requires Python 3.11 to 3.14. Install the web application and its
 dependencies, including [TAT-C](https://github.com/code-lab-org/tatc), from
 the project root:
 ```shell
-pip install -e .
+pip install -c constraints.txt -e .
+```
+
+`constraints.txt` has the version of each dependency (including the optional ones)
+that is tested and deployed: CI and the Docker images install these. `pyproject.toml`
+has the range of versions that the application accepts. After changing the
+dependencies there, or to upgrade them (with `--upgrade`), update the versions with
+[uv](https://docs.astral.sh/uv/):
+```shell
+uv pip compile pyproject.toml --all-extras --universal --python-version 3.11 --no-annotate -o constraints.txt
 ```
 
 For local development without sign in, set `TATC_AUTH=none` in the `.env`
@@ -433,7 +442,7 @@ The documentation (this README and a schema reference of the API's request
 and response bodies) is built with Sphinx. Install the `docs` optional
 dependencies, then generate the documentation from the `docs` directory:
 ```shell
-pip install -e ".[docs]"
+pip install -c constraints.txt -e ".[docs]"
 cd docs
 make html
 ```
@@ -448,7 +457,7 @@ build fails on any warning, such as a reference to a renamed schema.
 Install the `dev` optional dependencies and run the test suite from the
 project root:
 ```shell
-pip install -e ".[dev]"
+pip install -c constraints.txt -e ".[dev]"
 pytest
 ```
 
@@ -475,7 +484,7 @@ runs, and check the summary charts. They are skipped unless
 loads Cesium and other libraries from CDNs). Install the `browser` optional
 dependencies and a browser, then run them:
 ```shell
-pip install -e ".[dev,browser]"
+pip install -c constraints.txt -e ".[dev,browser]"
 playwright install chromium
 TATC_BROWSER_TESTS=1 pytest tests/browser -n 4
 ```

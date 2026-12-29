@@ -32,6 +32,8 @@ by `__version__` in `src/tatc_app/__init__.py`.
 - The server and workers exchange points, observations, and other data frames in a
   compact form rather than as GeoJSON, which takes a fraction of the time and size.
   Results are the same. Update the server and workers together.
+- The Docker images and CI install the versions of dependencies in `constraints.txt`,
+  so rebuilding a release installs the same ones.
 - Browser tests run on four machines in CI, each with a quarter of the tests
   (`TATC_BROWSER_SHARD`, such as `1/4`), and those marked `no_globe`, such as tests
   of forms, do not draw the globe.

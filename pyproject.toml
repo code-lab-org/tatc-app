@@ -35,6 +35,8 @@ dependencies = [
     # also installed by authlib, but imported directly (to validate ID tokens)
     "joserfc >= 1.0",
     "msgpack-asgi >= 2",
+    # installed by tatc, which accepts versions too old for these versions of Python
+    "numba >= 0.60",
     # also installed by tatc, but imported directly
     "numpy",
     "pandas",
