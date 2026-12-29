@@ -14,15 +14,16 @@ WORKDIR /var/tatc-app
 # across rebuilds that only change application source. pyproject.toml's
 # dynamic version is read from tatc_app.__version__, so that one file has
 # to be present for this install to resolve metadata; the rest of `src`
-# (copied below) is not needed yet and is intentionally left out here.
-COPY pyproject.toml pyproject.toml
+# (copied below) is not needed yet and is intentionally left out here. Versions
+# are those of constraints.txt, so rebuilding a release installs the same ones.
+COPY pyproject.toml constraints.txt ./
 COPY src/tatc_app/__init__.py src/tatc_app/__init__.py
-RUN python -m pip install --no-cache-dir .
+RUN python -m pip install --no-cache-dir -c constraints.txt .
 
 # Now install the application itself. Dependencies are already satisfied,
 # so this only rebuilds and installs the local tatc-app package.
 COPY src src
-RUN python -m pip install --no-cache-dir .
+RUN python -m pip install --no-cache-dir -c constraints.txt .
 
 # Run as a dedicated non-root user. TAT-C compiles functions with numba,
 # which caches compiled code next to the source files by default; since the
