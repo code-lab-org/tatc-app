@@ -15,6 +15,7 @@ from .. import limits
 from ..analysis.endpoints import (
     add_result_routes,
     chunk,
+    dump_valued_members,
     enqueue_analysis,
     serialize_members,
 )
@@ -156,6 +157,7 @@ def enqueue_matchup_analysis(
             end,
             max_difference,
             request.get_member_colors(),
+            dump_valued_members(request),
         ),
         slot,
     )

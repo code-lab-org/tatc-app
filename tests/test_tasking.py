@@ -250,6 +250,32 @@ class TestTasking(TatcTestCase):
         ids = {packet["id"] for packet in packets}
         self.assertLessEqual({"gs/North", "gs/South"}, ids)
 
+    def test_satellite_without_contacts(self):
+        # (one over the equator never passes the station, by which it would
+        # receive requests, although it has opportunities)
+        equatorial = Satellite(
+            name="Equatorial",
+            orbit=CircularOrbit(mean_altitude=600e3, inclination=0, epoch=START),
+            instruments=[CAMERA],
+        )
+        place = ImagingRequest(latitude=0, longitude=0)
+        self.assertGreater(
+            len(self.analyze([place], satellites=[equatorial]).images), 0
+        )
+        result = self.analyze([place], satellites=[equatorial], stations=STATIONS[:1])
+        self.assertEqual(
+            result.requests.features[0].properties["status"], RequestStatus.unreachable
+        )
+        self.assertEqual(result.contacts.start, [])
+        self.assertEqual(result.summary.delivered, 0)
+        # others are not kept from their images
+        result = self.analyze(
+            CLUSTER + [place], satellites=[equatorial, WALKER], stations=STATIONS[:1]
+        )
+        images = {image.satellite for image in result.images}
+        self.assertGreater(len(images), 0)
+        self.assertNotIn("Equatorial", images)
+
     def test_no_images(self):
         result = self.analyze([POLE], stations=STATIONS)
         self.assertEqual(result.images, [])

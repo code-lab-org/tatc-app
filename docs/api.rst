@@ -90,11 +90,12 @@ but not toward the response times.
 
 .. autopydantic_model:: tatc_app.analysis.summary.EventResponseSummary
 
-A coverage, coincidence, sounding, or latency analysis may also measure the value of each
-member of the design (``member_value`` of its request): the metrics of its
-summary with every member, and without each, one at a time. Members are the
-satellites (or the satellites and constellations of the request) and, in a
-latency analysis, also the ground stations and relays. The metrics are the same
+A coverage, coincidence, sounding, latency, tasking, or matchup analysis may also
+measure the value of each member of the design (``member_value`` of its request): the
+metrics of its summary with every member, and without each, one at a time. Members are
+the satellites (or the satellites and constellations of the request) and, in latency
+and tasking analyses, also the ground stations (and in a latency analysis, the
+relays). The metrics are the same
 as those of an analysis of the design without the member. Members that can
 stand in for each other each show little value, even if losing both costs much.
 To value a candidate for a design, add it: its value is what the design gains.
@@ -171,6 +172,11 @@ With ``stations``, a satellite images a target only after a contact with a groun
 station at which it can receive the request (``command_delay`` after its onset),
 and delivers the image at its next contact. Images are not limited by power, data
 storage, or the length of contacts, but ``max_images_per_orbit`` may stand for these.
+
+The value of each member (``member_value``) is by a new schedule of every request
+without it. As schedules are not always the best, one without a member may even be
+slightly better. Each schedule counts toward the most work of a request
+(``TATC_MAX_TASKING_LOAD``).
 
 .. autopydantic_model:: tatc_app.tasking.schemas.TaskingAnalysisRequest
 

@@ -16,6 +16,7 @@ from shapely.geometry import Point
 from .. import limits
 from ..analysis.endpoints import (
     add_result_routes,
+    dump_valued_members,
     enqueue_analysis,
     serialize_members,
 )
@@ -112,12 +113,21 @@ def check_requests(request: TaskingAnalysisRequest, count: int) -> None:
             "Increase the distance between points, or choose a smaller region."
         )
     days = (request.end - request.start) / timedelta(days=1)
-    load = count * len(request.get_members()) * days
+    # (the value of each member takes a schedule without it)
+    valued = len(request.get_valued_members())
+    load = count * len(request.get_members()) * days * (1 + valued)
     if load > limits.MAX_TASKING_LOAD:
         raise ValueError(
-            f"Too much to schedule: {load:,.0f} requests times satellites times days "
-            f"(at most {limits.MAX_TASKING_LOAD:,}). Use fewer requests or "
-            "satellites, or a shorter period."
+            f"Too much to schedule: {load:,.0f} requests times satellites times days"
+            + (f" in {1 + valued} schedules" if valued else "")
+            + f" (at most {limits.MAX_TASKING_LOAD:,}). Use fewer requests or "
+            "satellites, or a shorter period"
+            + (
+                ", or do not measure the value of each member (or only that of "
+                "whole constellations)."
+                if valued
+                else "."
+            )
         )
 
 
@@ -171,6 +181,7 @@ def enqueue_tasking_analysis(
             stations,
             command_delay,
             request.get_member_colors(),
+            dump_valued_members(request),
         ),
         slot,
     )

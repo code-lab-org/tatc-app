@@ -1003,10 +1003,36 @@ function renderStationContacts(container, stations, title, column) {
 
 // The metrics of the value of members that results of a type give, by which
 // to compare a design with and without them: of each, its key in the results,
-// its label, and its kind (a share or volume, of which more is better, or a
-// duration, of which less is). They are in the order to rank members by: any deadline first,
-// then shares before the mean times, which depend on them.
+// its label, and its kind (a share, volume, or number, of which more is better,
+// or a duration, of which less is). They are in the order to rank members by: any
+// deadline first, then shares before the mean times, which depend on them.
 export function memberValueMetrics(value, type) {
+  const given = function(key) { return _.isNumber(value.design[key]); };
+  if (type == "tasking") {
+    // (the share of priority is that of requests if all have the same)
+    const priorities = _.some([value.design].concat(_.map(value.members, "without")), function(m) {
+      return Math.abs(m.priority_share - m.imaged) > 1e-9;
+    });
+    return _.filter([
+      { key: "priority_share", label: "Priority imaged", kind: "share", shown: priorities },
+      { key: "imaged", label: "Requests imaged", kind: "share", shown: true },
+      { key: "delivered", label: "Images delivered (of requests)", kind: "share", shown: given("delivered") },
+      { key: "reachable", label: "Requests within reach", kind: "share", shown: true },
+      { key: "wait", label: "Mean wait for an image", kind: "duration", shown: true },
+      { key: "response", label: "Mean wait for delivery", kind: "duration", shown: given("delivered") }
+    ], "shown");
+  }
+  if (type == "matchups") {
+    return _.filter([
+      { key: "matched_sites", label: "Sites matched", kind: "share", shown: given("matched_sites") },
+      { key: "matched_radars", label: "Radars matched", kind: "share", shown: given("matched_radars") },
+      { key: "flight_share", label: "Flight paths matched", kind: "share", shown: given("flight_share") },
+      { key: "site_matchups_per_day", label: "Matchups of each site per day", kind: "number", shown: given("matched_sites") },
+      { key: "radar_matchups_per_day", label: "Matchups of each radar per day", kind: "number", shown: given("matched_radars") },
+      { key: "flight_matchups", label: "Matchups with aircraft", kind: "number", shown: given("flight_share") },
+      { key: "site_interval", label: "Mean time between matchups of a site", kind: "duration", shown: given("matched_sites") }
+    ], "shown");
+  }
   const terms = COVERAGE_TERMS[type] || COVERAGE_TERMS.coverage;
   const response = _.isNumber(value.design.responded);
   return _.filter([
@@ -1043,23 +1069,32 @@ function formatChange(metric, design, without) {
     // (in percentage points, less than the precision shown being no change)
     return Math.abs(change) < 5e-5 ? "0" : sign + formatValue(100 * Math.abs(change)) + " pts";
   }
-  if (metric.kind == "volume") {
-    return Math.abs(change) < 5e-5 * design ? "0" : sign + formatVolume(Math.abs(change));
+  if (metric.kind == "volume" || metric.kind == "number") {
+    const text = (metric.kind == "volume" ? formatVolume : formatValue)(Math.abs(change));
+    return text == "0" || Math.abs(change) <= 5e-5 * design ? "0" : sign + text;
   }
   return Math.abs(change) < 0.5 ? "0" : sign + formatDuration(Math.abs(change));
 }
 
+// What the mean times of the value of members are of, by type of results.
+const MEMBER_VALUE_NOTES = {
+  tasking: "Each row is a new schedule of every request by the others, which is not always the best, so it may even gain a little. " +
+    "Mean times are of the requests that are still imaged (or delivered), so they may improve as fewer are: read them with the shares.",
+  matchups: "Mean times are of the sites that still have several matchups, so they may improve as fewer do: read them with the shares."
+};
+
 // Renders a table of the value of each member of a design (`member_value` of a
 // summary of results of a type) in a container, from the largest loss: by the
 // first metric that any member changes, then the next.
-function renderMemberValue(container, value, type) {
+export function renderMemberValue(container, value, type) {
   const metrics = memberValueMetrics(value, type);
   container.append(
     $("<div>").addClass("summary-section-title").text("Value of each member"),
     $("<div>").addClass("summary-section-note").text(
       "How the results change without each member, one at a time, from the largest loss of the first column (then of the next). " +
       "Members that can stand in for each other each show little value, although losing both may cost much. " +
-      "Mean times are of the points that still have a value, so they may improve as the region covered shrinks: read them with the shares."
+      (MEMBER_VALUE_NOTES[type] ||
+        "Mean times are of the points that still have a value, so they may improve as the region covered shrinks: read them with the shares.")
     )
   );
   // the loss of a metric without a member (all of it, if there is none left)
@@ -1071,7 +1106,7 @@ function renderMemberValue(container, value, type) {
         return _.isNumber(design) ? Infinity : 0;
       }
       // (to about the precision shown)
-      if (metric.kind == "volume") {
+      if (metric.kind == "volume" || metric.kind == "number") {
         return design > 0 ? _.round((design - without) / design, 4) : 0;
       }
       return metric.kind == "share" ? _.round(design - without, 4) : _.round(without - design);
@@ -1089,7 +1124,7 @@ function renderMemberValue(container, value, type) {
       $("<tbody>").append(
         $("<tr>").addClass("font-weight-bold").append(cells(["Whole design", ""].concat(_.map(metrics, function(m) {
           const design = value.design[m.key];
-          const formats = { share: formatShare, volume: formatVolume, duration: formatDuration };
+          const formats = { share: formatShare, volume: formatVolume, number: formatValue, duration: formatDuration };
           return _.isNumber(design) ? formats[m.kind](design) : "–";
         })))),
         _.map(members, function(member) {

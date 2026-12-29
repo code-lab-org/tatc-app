@@ -2,13 +2,13 @@
 // to them, of the Analysis tab, and the results: the schedule of images, and
 // what became of each request.
 
-import { InputError, inputNumber, optionalNumber, timelineExtras } from "./analysis-types.js";
+import { InputError, inputNumber, memberValueExtras, optionalNumber, timelineExtras } from "./analysis-types.js";
 import { getAnalysisPeriod, refreshAnalysisInputs } from "./analysis.js";
 import { design } from "./design-state.js";
 import { durationUnit, formatDuration, formatShare, formatValue, showResultsTable } from "./index.js";
 import { getPointsSpec } from "./region.js";
 import { renderSiteEntities, targetName } from "./sites.js";
-import { appendTable, distributionDetail, histogramChart, scheduleChart, statTile } from "./summary.js";
+import { appendTable, distributionDetail, histogramChart, renderMemberValue, scheduleChart, statTile } from "./summary.js";
 import { viewer } from "./viewer.js";
 
 const STATUSES = {
@@ -193,6 +193,9 @@ function renderTaskingSummary(container, analysis, onSelect) {
         formatDuration(s.slew_time), angle(s.slew_angle), angle(s.off_nadir)
       ];
     }));
+  if (summary.member_value) {
+    renderMemberValue(root, summary.member_value, "tasking");
+  }
   root.append($("<p>").addClass("small text-muted mb-0").text(
     "Each request is scheduled in order, at the earliest time that leaves room for those before it. The schedule knows every " +
     "request in advance, even those that begin later, so a satellite that learns of them as they come may do worse. " +
@@ -263,7 +266,7 @@ export function showTaskingData(analysis, onCompare) {
     summary: function(container) { renderTaskingSummary(container, analysis, jump); },
     onCompare: onCompare,
     extras: timelineExtras(_.assign({}, result.opportunities, { targets: names }),
-      "Opportunities CSV", "tasking-opportunities.csv", "request"),
+      "Opportunities CSV", "tasking-opportunities.csv", "request").concat(memberValueExtras(result.summary, "tasking")),
     onRowClick: function(row) {
       if (row.image_utc) {
         jump(row.image_utc);

@@ -315,8 +315,9 @@ class MemberValueOptions(CamelModel):
     satellites: ValuedSatellites = Field(
         ValuedSatellites.members,
         description="Leave out each member satellite in turn (`members`), or each "
-        "satellite or constellation of the request (`systems`). A latency "
-        "analysis also leaves out each ground station and relay.",
+        "satellite or constellation of the request (`systems`). Latency and "
+        "tasking analyses also leave out each ground station, and a latency "
+        "analysis each relay.",
     )
 
 
@@ -331,22 +332,12 @@ class ValuedMember(BaseModel):
     satellites: List[str] = []
 
 
-class PointsCellsAnalysisRequest(AnalysisRequest):
+class ValuedAnalysisRequest(AnalysisRequest):
     """
-    Base class for requests to analyze observations of points, aggregated
-    into cells (coverage and latency analyses).
+    Base class for requests of analyses that may also measure the value of each
+    member of the design.
     """
 
-    # whether the analysis is of soundings, rather than of the views of
-    # instruments
-    analyzes_soundings: ClassVar[bool] = False
-
-    points: Union[List[Point], PointGenerator] = Field(
-        ..., description="Points from which to collect observations."
-    )
-    cells: Union[List[Cell], CellGenerator] = Field(
-        ..., description="Cells from which to aggregate observations."
-    )
     member_value: Optional[MemberValueOptions] = Field(
         None,
         description="Options to also measure the value of each member of the design "
@@ -354,26 +345,7 @@ class PointsCellsAnalysisRequest(AnalysisRequest):
     )
 
     @model_validator(mode="after")
-    def validate_instruments(self) -> "PointsCellsAnalysisRequest":
-        """
-        Validates every satellite and constellation has instruments to analyze.
-        """
-        if not self.analyzes_soundings:
-            validate_views(self.satellites)
-        return self
-
-    @model_validator(mode="after")
-    def validate_counts(self) -> "PointsCellsAnalysisRequest":
-        """
-        Validates the numbers of listed points and cells are within limits
-        (generated points and cells are checked as they are generated).
-        """
-        check_listed("points", self.points, limits.MAX_POINTS)
-        check_listed("cells", self.cells, limits.MAX_CELLS)
-        return self
-
-    @model_validator(mode="after")
-    def validate_member_value(self) -> "PointsCellsAnalysisRequest":
+    def validate_member_value(self) -> "ValuedAnalysisRequest":
         """
         Validates the number of members whose value is measured.
         """
@@ -418,6 +390,43 @@ class PointsCellsAnalysisRequest(AnalysisRequest):
             )
             for i, group in groups.items()
         ]
+
+
+class PointsCellsAnalysisRequest(ValuedAnalysisRequest):
+    """
+    Base class for requests to analyze observations of points, aggregated
+    into cells (coverage and latency analyses).
+    """
+
+    # whether the analysis is of soundings, rather than of the views of
+    # instruments
+    analyzes_soundings: ClassVar[bool] = False
+
+    points: Union[List[Point], PointGenerator] = Field(
+        ..., description="Points from which to collect observations."
+    )
+    cells: Union[List[Cell], CellGenerator] = Field(
+        ..., description="Cells from which to aggregate observations."
+    )
+
+    @model_validator(mode="after")
+    def validate_instruments(self) -> "PointsCellsAnalysisRequest":
+        """
+        Validates every satellite and constellation has instruments to analyze.
+        """
+        if not self.analyzes_soundings:
+            validate_views(self.satellites)
+        return self
+
+    @model_validator(mode="after")
+    def validate_counts(self) -> "PointsCellsAnalysisRequest":
+        """
+        Validates the numbers of listed points and cells are within limits
+        (generated points and cells are checked as they are generated).
+        """
+        check_listed("points", self.points, limits.MAX_POINTS)
+        check_listed("cells", self.cells, limits.MAX_CELLS)
+        return self
 
 
 class AnimatedResult(BaseModel):

@@ -5,7 +5,9 @@ without each satellite (or constellation), ground station, or relay.
 The statistics are weighted means over the points of a region, so each
 parallel task gives, for its chunk of points, the weighted sums of the points'
 values with every member and without each, from the observations (or links) it
-already has, and `summarize_member_value` adds them up.
+already has, and `summarize_member_value` adds them up. Other analyses (of
+tasking and matchups) summarize their results again without each member, and
+`build_member_value` puts those summaries together.
 
 @author: Paul T. Grogan <paul.grogan@asu.edu>
 """
@@ -150,6 +152,34 @@ def combine_totals(parts: List[Totals]) -> ValueMetrics:
     return ValueMetrics(**metrics)
 
 
+def build_member_value(
+    metrics: List[ValueMetrics], members: List[ValuedMember]
+) -> MemberValueSummary:
+    """
+    Builds the value of members from the metrics of a design.
+
+    Args:
+        metrics (List[ValueMetrics]): The metrics with every member, then those
+            without each (in order).
+        members (List[ValuedMember]): The members.
+
+    Returns:
+        MemberValueSummary: The value of each member.
+    """
+    return MemberValueSummary(
+        design=metrics[0],
+        members=[
+            MemberValue(
+                name=member.name,
+                kind=member.kind,
+                satellites=len(member.satellites) or None,
+                without=without,
+            )
+            for member, without in zip(members, metrics[1:])
+        ],
+    )
+
+
 def summarize_member_value(
     parts: List[List[Totals]], settings: ValueSettings
 ) -> MemberValueSummary:
@@ -164,19 +194,10 @@ def summarize_member_value(
     Returns:
         MemberValueSummary: The metrics with every member and without each.
     """
-
-    def combine(index: int) -> ValueMetrics:
-        return combine_totals([part[index] for part in parts])
-
-    return MemberValueSummary(
-        design=combine(0),
-        members=[
-            MemberValue(
-                name=member.name,
-                kind=member.kind,
-                satellites=len(member.satellites) or None,
-                without=combine(i + 1),
-            )
-            for i, member in enumerate(settings.members)
+    return build_member_value(
+        [
+            combine_totals([part[i] for part in parts])
+            for i in range(len(settings.members) + 1)
         ],
+        settings.members,
     )
