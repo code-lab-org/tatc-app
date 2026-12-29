@@ -12,11 +12,9 @@ from fastapi import APIRouter, Depends
 from ..analysis.endpoints import (
     add_result_routes,
     chunk,
-    dump_value_settings,
     enqueue_analysis,
     serialize_members,
 )
-from ..analysis.summary import get_weighting
 from ..celery.quota import TaskSlot, analysis_slot
 from ..celery.schemas import CeleryTask
 from ..cesium.czml import link_packets, satellite_packets, site_packets
@@ -24,6 +22,7 @@ from ..generation.utils import resolve_cells, resolve_points
 from ..utils.serialization import pack_frame
 from .schemas import LatencyAnalysisRequest, LatencyAnalysisResult
 from .tasks import (
+    LatencySettings,
     collect_latencies_task,
     collect_relay_track_task,
     combine_latency_task,
@@ -61,13 +60,13 @@ def enqueue_latency_analysis(
     members = request.get_members()
     points = resolve_points(request.points)
     cells = resolve_cells(request.cells)
-    stations = [station.model_dump_json() for station in request.stations]
-    relays = [relay.model_dump_json() for relay in request.relays]
-    crosslinks = request.get_crosslinks()
-    data_flow = request.get_data_flow()
     serialized = serialize_members(members)
-    value = dump_value_settings(request)
-    together = any(option is not None for option in (crosslinks, data_flow, value))
+    settings = LatencySettings.dump(
+        request, crosslinks=request.get_crosslinks(), data_flow=request.get_data_flow()
+    )
+    together = any(
+        settings[option] is not None for option in ("crosslinks", "data_flow", "value")
+    )
     groups = [serialized] if together else [[member] for member in serialized]
     chunks = [pack_frame(points_chunk) for points_chunk in chunk(points)]
     display = request.get_display().model_dump(mode="json")
@@ -75,21 +74,7 @@ def enqueue_latency_analysis(
         request,
         members,
         [
-            collect_latencies_task.s(
-                points_chunk,
-                group,
-                stations,
-                request.start.isoformat(),
-                request.end.isoformat(),
-                request.during_contact,
-                i == 0,
-                relays=relays,
-                crosslinks=None if crosslinks is None else crosslinks.model_dump_json(),
-                onboard_processing=request.onboard_processing.total_seconds(),
-                processing=request.processing.total_seconds(),
-                data_flow=None if data_flow is None else data_flow.model_dump_json(),
-                value=value,
-            )
+            collect_latencies_task.s(points_chunk, group, settings, i == 0)
             for group in groups
             for i, points_chunk in enumerate(chunks)
         ]
@@ -100,22 +85,7 @@ def enqueue_latency_analysis(
             for relay in request.relays
             for satellite in relay.satellites
         ],
-        combine_latency_task.s(
-            pack_frame(points),
-            pack_frame(cells),
-            stations,
-            request.start.isoformat(),
-            request.end.isoformat(),
-            request.get_member_colors(),
-            get_weighting(request.points).value,
-            event_response=(
-                None
-                if request.event_response is None
-                else request.event_response.model_dump(mode="json")
-            ),
-            relays=relays,
-            value=value,
-        ),
+        combine_latency_task.s(pack_frame(points), pack_frame(cells), settings),
         slot,
     )
 

@@ -21,12 +21,14 @@ from typing import Dict, List, Optional, Union
 import geopandas as gpd
 import numpy as np
 import pandas as pd
+from pydantic import AwareDatetime
 from shapely.geometry import MultiPolygon, Polygon, mapping, shape
 from tatc.analysis import (
     collect_region_observations,
     find_coincident_ground_track,
 )
 
+from ..analysis.settings import AnalysisSettings
 from ..analysis.summary import COVERAGE_SAMPLES
 from ..analysis.tasks import (
     combine_animation,
@@ -99,19 +101,43 @@ def _segment(times: pd.Series, start: datetime, segment: timedelta) -> np.ndarra
     )
 
 
-def analyze_window(  # pylint: disable=too-many-arguments,too-many-locals
+class SwathSettings(AnalysisSettings):
+    """
+    Settings of a swath analysis.
+    """
+
+    # the GeoJSON geometry of the region, or `None` for unclipped swaths
+    region: Optional[dict] = None
+    # the time step (over which footprints sweep)
+    step: timedelta
+    # the duration of each swath segment, or `None` to give none
+    segment: Optional[timedelta] = None
+    # the instrument, or `None` for all
+    instrument_index: Optional[int] = None
+    # the end of the animation, after which segments are not given
+    display_end: AwareDatetime
+    # the maximum time difference of coincident footprints, or `None` not to find
+    # them
+    max_time_difference: Optional[timedelta] = None
+    # the platform of each member, by name, if coincident footprints are between
+    # systems
+    platform_systems: Optional[Dict[str, str]] = None
+    # the index of the satellite or constellation of each member, by name
+    member_systems: Dict[str, int] = {}
+
+    @property
+    def geometry(self) -> Optional[Union[Polygon, MultiPolygon]]:
+        """
+        The geometry of the region, if any.
+        """
+        return None if self.region is None else shape(self.region)
+
+
+def analyze_window(  # pylint: disable=too-many-locals
     members: list,
-    region: Optional[Union[Polygon, MultiPolygon]],
     times: pd.DatetimeIndex,
     window_end: datetime,
-    start: datetime,
-    end: datetime,
-    display_end: datetime,
-    step: timedelta,
-    segment: Optional[timedelta],
-    instrument_index: Optional[int] = None,
-    max_time_difference: Optional[timedelta] = None,
-    systems: Optional[Dict[str, str]] = None,
+    settings: SwathSettings,
 ) -> Dict[str, pd.DataFrame]:
     """
     Analyzes a window of times: the footprints of the members at the times
@@ -124,23 +150,10 @@ def analyze_window(  # pylint: disable=too-many-arguments,too-many-locals
 
     Args:
         members (list): The member satellites.
-        region (Optional[Union[Polygon, MultiPolygon]]): The region, or
-            `None` for unclipped swaths.
         times (pandas.DatetimeIndex): The times of the window: its own, and
             those of the following maximum time difference.
         window_end (datetime.datetime): The end of the window (exclusive).
-        start (datetime.datetime): The start of the analysis period.
-        end (datetime.datetime): The end of the analysis period.
-        display_end (datetime.datetime): The end of the animation, after
-            which swath segments (and coincident ones) are not given.
-        step (datetime.timedelta): The time step (over which footprints sweep).
-        segment (Optional[datetime.timedelta]): The duration of each swath
-            segment, or `None` to give no swath segments.
-        instrument_index (Optional[int]): The instrument index, or `None` for all.
-        max_time_difference (Optional[datetime.timedelta]): The maximum time
-            difference of coincident footprints, or `None` not to find them.
-        systems (Optional[Dict[str, str]]): The platform of each member, by
-            name, if coincident footprints are between systems.
+        settings (SwathSettings): The settings.
 
     Returns:
         Dict[str, pandas.DataFrame]: the `swaths`; with a region, its `area`
@@ -148,6 +161,9 @@ def analyze_window(  # pylint: disable=too-many-arguments,too-many-locals
             coincident `pairs` (dissolved), `common` area pieces, and
             `differences` of the window.
     """
+    start, end = settings.period
+    region, step, segment = settings.geometry, settings.step, settings.segment
+    display_end, instrument_index = settings.display_end, settings.instrument_index
     own_times = times[times < window_end]
     footprints = collect_step_footprints(members, times, step, instrument_index, region)
     own = (
@@ -168,8 +184,13 @@ def analyze_window(  # pylint: disable=too-many-arguments,too-many-locals
         result["observations"] = _region_observations(
             region, members, own_times, step, end, instrument_index
         )
-    if max_time_difference is not None:
-        pairs = _coincident_pairs(footprints, own_times, max_time_difference, systems)
+    if settings.max_time_difference is not None:
+        pairs = _coincident_pairs(
+            footprints,
+            own_times,
+            settings.max_time_difference,
+            settings.platform_systems,
+        )
         # coincident segments over the animation (each shows at its later time)
         shown_pairs = (
             pairs[pd.to_datetime(pairs.time_2, utc=True) <= pd.Timestamp(display_end)]
@@ -317,19 +338,8 @@ def _pair_segments(
 
 
 @app.task
-def collect_swath_window_task(  # pylint: disable=too-many-arguments
-    members: List[str],
-    region: Optional[str],
-    times: List[str],
-    window_end: str,
-    start: str,
-    end: str,
-    display_end: str,
-    step: float,
-    segment: Optional[float],
-    instrument_index: Optional[int] = None,
-    max_time_difference: Optional[float] = None,
-    systems: Optional[dict] = None,
+def collect_swath_window_task(
+    members: List[str], times: List[str], window_end: str, settings: dict
 ) -> list:
     """
     Task to analyze a window of times of the swaths of member satellites
@@ -337,38 +347,18 @@ def collect_swath_window_task(  # pylint: disable=too-many-arguments
 
     Args:
         members (List[str]): JSON serialized member satellites.
-        region (Optional[str]): GeoJSON serialized region geometry, or
-            `None` for unclipped swaths.
         times (List[str]): ISO 8601 serialized times of the window.
         window_end (str): ISO 8601 serialized end of the window.
-        start (str): ISO 8601 serialized start of the analysis period.
-        end (str): ISO 8601 serialized end of the analysis period.
-        display_end (str): ISO 8601 serialized end of the animation.
-        step (float): Time step (seconds).
-        segment (Optional[float]): Swath segment duration (seconds), or
-            `None` to give no swath segments.
-        instrument_index (Optional[int]): Instrument index, or `None` for all.
-        max_time_difference (Optional[float]): Maximum time difference
-            (seconds) of coincident footprints, or `None` not to find them.
-        systems (Optional[dict]): Platform of each member, by name, if
-            coincident footprints are between systems.
+        settings (dict): JSON serialized `SwathSettings`.
 
     Returns:
         list: Tagged serialized results of the window.
     """
     results = analyze_window(
         deserialize_members(members),
-        None if region is None else shape(json.loads(region)),
         parse_times(times),
         datetime.fromisoformat(window_end),
-        datetime.fromisoformat(start),
-        datetime.fromisoformat(end),
-        datetime.fromisoformat(display_end),
-        timedelta(seconds=step),
-        None if segment is None else timedelta(seconds=segment),
-        instrument_index,
-        None if max_time_difference is None else timedelta(seconds=max_time_difference),
-        systems,
+        SwathSettings.model_validate(settings),
     )
     return [
         tag(
@@ -395,37 +385,20 @@ def _frames(results: list, kind: str, *columns) -> gpd.GeoDataFrame:
 
 
 @app.task
-def combine_swaths_task(  # pylint: disable=too-many-arguments,too-many-locals
-    results: list,
-    region: Optional[str],
-    start: str,
-    end: str,
-    colors: dict,
-    systems: Optional[dict] = None,
-    coincidence: bool = False,
-) -> str:
+def combine_swaths_task(results: list, settings: dict) -> str:
     """
     Task to combine the windows of a swath analysis (and the orbit tracks of
     member satellites).
 
     Args:
         results (list): Tagged results of parallel tasks.
-        region (Optional[str]): GeoJSON serialized region geometry, or
-            `None` for unclipped swaths.
-        start (str): ISO 8601 serialized start of the analysis period.
-        end (str): ISO 8601 serialized end of the analysis period.
-        colors (dict): Display colors by member satellite name.
-        systems (Optional[dict]): Index of the satellite or constellation by
-            member satellite name.
-        coincidence (bool): Whether the windows found coincident footprints.
+        settings (dict): JSON serialized `SwathSettings`.
 
     Returns:
         str: JSON serialized `SwathAnalysisResult`.
     """
-    animation = combine_animation(results, start, colors)
-    start_time = datetime.fromisoformat(start)
-    end_time = datetime.fromisoformat(end)
-
+    options = SwathSettings.model_validate(settings)
+    animation = combine_animation(results, options)
     swaths = _merge_segments(
         _frames(results, "swaths", SWATH_COLUMNS, ["start", "end"]),
         ["satellite", "instrument", "segment"],
@@ -433,31 +406,22 @@ def combine_swaths_task(  # pylint: disable=too-many-arguments,too-many-locals
     )
     result = {
         "swaths": json.loads(to_geojson(swaths.drop(columns="segment"))),
-        "tracks": animation.tracks,
-        "colors": animation.colors,
-        "tatc_version": animation.tatc_version,
-        "systems": systems or {},
+        "systems": options.member_systems,
+        **animation.fields,
     }
-    if region is not None:
-        result |= _region_results(
-            results, shape(json.loads(region)), start_time, end_time, coincidence
-        )
+    if options.region is not None:
+        result |= _region_results(results, options)
     return to_response_json(SwathAnalysisResult(**result))
 
 
-def _region_results(
-    results: list,
-    geometry: Union[Polygon, MultiPolygon],
-    start_time: datetime,
-    end_time: datetime,
-    coincidence: bool,
-) -> dict:
+def _region_results(results: list, settings: SwathSettings) -> dict:
     """
     Combines the results of the windows over a region: the region, its
     coincident swath segments, its observations, and the summary of its
     coverage (fields of a `SwathAnalysisResult`).
     """
-
+    geometry = settings.geometry
+    start_time, end_time = settings.period
     observations = _frames(
         results,
         "observations",
@@ -465,7 +429,7 @@ def _region_results(
         ["start", "epoch", "end"],
     )
     pairs = common = differences = None
-    if coincidence:
+    if settings.max_time_difference is not None:
         pairs = _merge_segments(
             _frames(results, "pairs", PAIR_COLUMNS, ["start", "end"]),
             ["satellite_1", "satellite_2", "segment"],

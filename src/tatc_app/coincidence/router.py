@@ -11,17 +11,16 @@ from fastapi import APIRouter, Depends
 from ..analysis.endpoints import (
     add_result_routes,
     chunk,
-    dump_value_settings,
     enqueue_analysis,
     serialize_members,
 )
 from ..celery.quota import TaskSlot, analysis_slot
 from ..celery.schemas import CeleryTask
-from ..coverage.router import combine_coverage_signature
+from ..coverage.tasks import CoverageSettings, combine_coverage_task
 from ..generation.utils import resolve_cells, resolve_points
 from ..utils.serialization import pack_frame
 from .schemas import CoincidenceAnalysisRequest, CoincidenceAnalysisResult
-from .tasks import collect_coincidence_task
+from .tasks import CoincidenceSettings, collect_coincidence_task
 
 logger = logging.getLogger(__name__)
 
@@ -48,30 +47,22 @@ def enqueue_coincidence_analysis(
     serialized = serialize_members(members)
     points = resolve_points(request.points)
     cells = resolve_cells(request.cells)
+    settings = CoincidenceSettings.dump(
+        request, platform_systems=request.get_platform_systems()
+    )
     return enqueue_analysis(
         request,
         members,
         [
-            collect_coincidence_task.s(
-                pack_frame(points_chunk),
-                serialized,
-                request.start.isoformat(),
-                request.end.isoformat(),
-                request.min_platforms,
-                request.max_time_difference.total_seconds(),
-                request.instantaneous,
-                request.get_platform_systems(),
-                (
-                    None
-                    if request.sample_size is None
-                    else request.sample_size.max_sample_size
-                ),
-                value=dump_value_settings(request),
-            )
+            collect_coincidence_task.s(pack_frame(points_chunk), serialized, settings)
             for points_chunk in chunk(points)
         ],
         # coincident observations give no sample sizes of points
-        combine_coverage_signature(request, points, cells, sized=False),
+        combine_coverage_task.s(
+            pack_frame(points),
+            pack_frame(cells),
+            CoverageSettings.dump(request, sample_size=None),
+        ),
         slot,
     )
 

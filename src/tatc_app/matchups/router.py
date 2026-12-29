@@ -15,7 +15,6 @@ from .. import limits
 from ..analysis.endpoints import (
     add_result_routes,
     chunk,
-    dump_valued_members,
     enqueue_analysis,
     serialize_members,
 )
@@ -31,6 +30,7 @@ from .schemas import (
     PlatformKind,
 )
 from .tasks import (
+    MatchupSettings,
     collect_flight_matchups_task,
     collect_radar_matchups_task,
     collect_site_matchups_task,
@@ -116,9 +116,12 @@ def enqueue_matchup_analysis(
         raise HTTPException(status_code=422, detail=str(error)) from error
     members = request.get_members()
     satellites = serialize_members(members)
-    flights = [flight.model_dump_json() for flight in request.flights]
+    settings = MatchupSettings.dump(
+        request,
+        groups=platforms.groups,
+        valued=None if request.member_value is None else request.get_valued_members(),
+    )
     start, end = request.start.isoformat(), request.end.isoformat()
-    max_difference = request.max_time_difference.total_seconds()
     sites = platforms.points[platforms.points["kind"] == PlatformKind.site.value]
     sites = sites.assign(platform=sites.index)[["platform", "geometry"]]
     tasks = (
@@ -133,14 +136,9 @@ def enqueue_matchup_analysis(
         ]
         + [
             collect_flight_matchups_task.s(
-                i,
-                flight,
-                satellites[first : first + SATELLITE_CHUNK_SIZE],
-                start,
-                end,
-                max_difference,
+                i, satellites[first : first + SATELLITE_CHUNK_SIZE], settings
             )
-            for i, flight in enumerate(flights)
+            for i in range(len(request.flights))
             for first in range(0, len(satellites), SATELLITE_CHUNK_SIZE)
         ]
     )
@@ -149,15 +147,7 @@ def enqueue_matchup_analysis(
         members,
         tasks,
         combine_matchups_task.s(
-            pack_frame(platforms.points),
-            pack_frame(platforms.coverage),
-            [list(group) for group in platforms.groups],
-            flights,
-            start,
-            end,
-            max_difference,
-            request.get_member_colors(),
-            dump_valued_members(request),
+            pack_frame(platforms.points), pack_frame(platforms.coverage), settings
         ),
         slot,
     )

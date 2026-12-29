@@ -16,7 +16,6 @@ from shapely.geometry import Point
 from .. import limits
 from ..analysis.endpoints import (
     add_result_routes,
-    dump_valued_members,
     enqueue_analysis,
     serialize_members,
 )
@@ -33,7 +32,7 @@ from .schemas import (
     TaskingAnalysisRequest,
     TaskingAnalysisResult,
 )
-from .tasks import collect_opportunities_task, schedule_tasks_task
+from .tasks import TaskingSettings, collect_opportunities_task, schedule_tasks_task
 
 logger = logging.getLogger(__name__)
 
@@ -154,35 +153,21 @@ def enqueue_tasking_analysis(
         check_requests(request, len(requests))
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
-    requests_json = pack_frame(requests)
+    packed = pack_frame(requests)
     members = request.get_members()
     satellites = serialize_members(members)
-    stations = [station.model_dump_json() for station in request.stations]
-    start, end = request.start.isoformat(), request.end.isoformat()
-    command_delay = request.command_delay.total_seconds()
+    settings = TaskingSettings.dump(
+        request,
+        valued=None if request.member_value is None else request.get_valued_members(),
+    )
     return enqueue_analysis(
         request,
         members,
         [
-            collect_opportunities_task.s(
-                requests_json, satellite, stations, start, end, command_delay
-            )
+            collect_opportunities_task.s(packed, satellite, settings)
             for satellite in satellites
         ],
-        schedule_tasks_task.s(
-            requests_json,
-            satellites,
-            start,
-            end,
-            request.agility.model_dump_json(),
-            request.dwell.total_seconds(),
-            request.order,
-            request.max_images_per_orbit,
-            stations,
-            command_delay,
-            request.get_member_colors(),
-            dump_valued_members(request),
-        ),
+        schedule_tasks_task.s(packed, satellites, settings),
         slot,
     )
 

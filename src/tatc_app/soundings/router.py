@@ -17,17 +17,15 @@ from tatc.schemas import LimbSounder, OccultationReceiver, Satellite
 from .. import limits
 from ..analysis.endpoints import (
     add_result_routes,
-    dump_value_settings,
     enqueue_analysis,
 )
-from ..analysis.summary import get_weighting
 from ..celery.quota import TaskSlot, analysis_slot
 from ..celery.schemas import CeleryTask
 from ..generation.utils import resolve_cells, resolve_points
 from ..satellites import is_sounder
 from ..utils.serialization import pack_frame
 from .schemas import SoundingAnalysisRequest, SoundingAnalysisResult, SoundingSource
-from .tasks import collect_soundings_task, combine_soundings_task
+from .tasks import SoundingSettings, collect_soundings_task, combine_soundings_task
 
 logger = logging.getLogger(__name__)
 
@@ -190,54 +188,34 @@ def enqueue_sounding_analysis(
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
     cells = resolve_cells(request.cells)
-    start, end = request.start.isoformat(), request.end.isoformat()
+    settings = SoundingSettings.dump(
+        request,
+        sources=[
+            SoundingSource(
+                satellite=plan.satellite.name,
+                instrument=plan.satellite.instruments[plan.index].name,
+                kind=plan.satellite.instruments[plan.index].type,
+            )
+            for plan in plans
+        ],
+    )
     return enqueue_analysis(
         request,
         request.get_members(),
         [
             collect_soundings_task.s(
                 plan.satellite.model_dump_json(),
-                plan.index,
                 source,
-                start,
-                end,
-                window_start.isoformat(),
-                window_end.isoformat(),
-                request.reflection_step.total_seconds(),
+                plan.index,
+                (window_start.isoformat(), window_end.isoformat()),
+                settings,
             )
             for source, plan in enumerate(plans)
             for window_start, window_end in get_windows(
                 request.start, request.end, plan.unit
             )
         ],
-        combine_soundings_task.s(
-            [
-                SoundingSource(
-                    satellite=plan.satellite.name,
-                    instrument=plan.satellite.instruments[plan.index].name,
-                    kind=plan.satellite.instruments[plan.index].type,
-                ).model_dump(mode="json")
-                for plan in plans
-            ],
-            pack_frame(points),
-            pack_frame(cells),
-            start,
-            end,
-            request.radius,
-            request.get_member_colors(),
-            get_weighting(request.points).value,
-            sufficiency=(
-                None
-                if request.sufficiency is None
-                else request.sufficiency.model_dump(mode="json")
-            ),
-            event_response=(
-                None
-                if request.event_response is None
-                else request.event_response.model_dump(mode="json")
-            ),
-            value=dump_value_settings(request),
-        ),
+        combine_soundings_task.s(pack_frame(points), pack_frame(cells), settings),
         slot,
     )
 

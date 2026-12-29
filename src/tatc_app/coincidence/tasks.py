@@ -24,8 +24,8 @@ from tatc.schemas import Satellite
 
 from ..analysis.sample_sizes import drop_coarse, size_observations
 from ..analysis.tasks import deserialize_members, tag
-from ..analysis.value import ValueSettings, total_coverage
-from ..coverage.tasks import OBSERVATION_COLUMNS, empty_observations
+from ..analysis.value import total_coverage
+from ..coverage.tasks import OBSERVATION_COLUMNS, CoverageSettings, empty_observations
 from ..utils.serialization import pack_frame, unpack_frame
 from ..worker import app
 
@@ -34,6 +34,19 @@ from ..worker import app
 MEMBER_SEPARATOR = "\x1f"
 # separates the names of the contributors of a coincident observation
 NAME_SEPARATOR = ", "
+
+
+class CoincidenceSettings(CoverageSettings):
+    """
+    Settings of a coincidence analysis.
+    """
+
+    min_platforms: int
+    max_time_difference: timedelta
+    instantaneous: bool
+    # the platform (system) of each member satellite, by name, or `None` if each
+    # member is a platform
+    platform_systems: Optional[Dict[str, str]] = None
 
 
 def _to_systems(observations: pd.DataFrame, systems: Dict[str, str]) -> pd.DataFrame:
@@ -151,37 +164,14 @@ def aggregate_coincident(
 
 
 @app.task
-def collect_coincidence_task(  # pylint: disable=too-many-arguments
-    points: str,
-    satellites: list,
-    start: str,
-    end: str,
-    min_platforms: int = 2,
-    max_time_difference: float = 0,
-    instantaneous: bool = False,
-    systems: Optional[dict] = None,
-    max_sample_size: Optional[float] = None,
-    value: Optional[dict] = None,
-) -> list:
+def collect_coincidence_task(points: str, satellites: list, settings: dict) -> list:
     """
     Task to collect the coincident observations of a chunk of points.
 
     Args:
         points (str): Packed points.
         satellites (list): List of JSON serialized :class:`tatc.schemas.Satellite` objects.
-        start (str): ISO 8601 serialized start time.
-        end (str): ISO 8601 serialized end time.
-        min_platforms (int): The minimum number of platforms observing at
-            once.
-        max_time_difference (float): The maximum time (seconds) between
-            coincident observations.
-        instantaneous (bool): True to compare the observations' epochs.
-        systems (Optional[dict]): The platform of each member satellite, by
-            name, or `None` if each member is a platform.
-        max_sample_size (Optional[float]): The largest ground sample size
-            (meters) of an observation that counts, or `None`.
-        value (Optional[dict]): JSON serialized `ValueSettings` to measure
-            the value of members, or `None`.
+        settings (dict): JSON serialized `CoincidenceSettings`.
 
     Returns:
         list: Tagged (`obs`) packed aggregated coincident
@@ -189,25 +179,25 @@ def collect_coincidence_task(  # pylint: disable=too-many-arguments
             member and without each (combined by
             `coverage.tasks.combine_coverage_task`).
     """
+    options = CoincidenceSettings.model_validate(settings)
     targets = unpack_frame(points)
-    period = (datetime.fromisoformat(start), datetime.fromisoformat(end))
     observations = collect_fine_observations(
-        targets, deserialize_members(satellites), *period, max_sample_size
+        targets,
+        deserialize_members(satellites),
+        *options.period,
+        options.sample_size and options.sample_size.max_sample_size,
     )
     aggregate = functools.partial(
         aggregate_coincident,
-        min_platforms=min_platforms,
-        max_time_difference=timedelta(seconds=max_time_difference),
-        instantaneous=instantaneous,
-        systems=systems,
+        min_platforms=options.min_platforms,
+        max_time_difference=options.max_time_difference,
+        instantaneous=options.instantaneous,
+        systems=options.platform_systems,
     )
     results = [tag("obs", pack_frame(aggregate(observations)))]
-    if value is not None:
-        settings = ValueSettings.model_validate(value)
-        results.append(
-            tag(
-                "value",
-                total_coverage(observations, targets, *period, settings, aggregate),
-            )
+    if options.value is not None:
+        totals = total_coverage(
+            observations, targets, *options.period, options.value, aggregate
         )
+        results.append(tag("value", totals))
     return results

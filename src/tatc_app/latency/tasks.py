@@ -7,11 +7,12 @@ Task specifications for latency analysis endpoints.
 import functools
 import json
 from datetime import datetime, timedelta
-from typing import Callable, Iterable, Iterator, List, NamedTuple, Optional, Tuple
+from typing import Callable, Iterable, Iterator, List, NamedTuple, Optional, Tuple, Type
 
 import geopandas as gpd
 import numpy as np
 import pandas as pd
+from pydantic import AwareDatetime, BaseModel
 from tatc.analysis import (
     collect_crosslinks,
     collect_downlinks,
@@ -25,12 +26,12 @@ from tatc.analysis import (
 from tatc.schemas import Crosslinks, DataFlow, GroundStation, Relay, Satellite
 
 from ..analysis.response import compute_delivery_response, grid_response
-from ..analysis.schemas import EventResponseOptions, ValuedMember, get_display_times
+from ..analysis.schemas import ValuedMember, get_display_times
+from ..analysis.settings import PointsSettings
 from ..analysis.summary import (
     DataFlowSummary,
     DeliveryRoutes,
     MemberKind,
-    Weighting,
     seconds,
     summarize_latency,
     summarize_response,
@@ -124,46 +125,66 @@ def concat_contacts(
     return concat(unpack_frame(part[key], empty) for part in parts if key in part)
 
 
-def collect_links(  # pylint: disable=too-many-arguments
-    satellites: List[Satellite],
-    stations: List[GroundStation],
-    start: datetime,
-    end: datetime,
-    *,
-    relays: Optional[List[Relay]] = None,
-    crosslinks: Optional[Crosslinks] = None,
-) -> Links:
+class LinkSettings(BaseModel):
+    """
+    Settings of a latency analysis on which the links of satellites depend.
+    """
+
+    start: AwareDatetime
+    end: AwareDatetime
+    stations: List[GroundStation]
+    relays: List[Relay]
+    crosslinks: Optional[Crosslinks] = None
+
+
+class FlowSettings(LinkSettings):
+    """
+    Settings of a latency analysis on which the flow of data depends.
+    """
+
+    # (`None` for the timing of contacts alone)
+    data_flow: Optional[DataFlow] = None
+    onboard_processing: timedelta
+
+
+class LatencySettings(FlowSettings, PointsSettings):
+    """
+    Settings of a latency analysis.
+    """
+
+    processing: timedelta
+    during_contact: str
+
+
+def collect_links(satellites: List[Satellite], settings: LinkSettings) -> Links:
     """
     Collects the links of satellites with ground stations, relays, and each
     other.
 
     Args:
         satellites (List[tatc.schemas.Satellite]): The satellites.
-        stations (List[tatc.schemas.GroundStation]): The ground stations.
-        start (datetime.datetime): The start of the analysis period.
-        end (datetime.datetime): The end of the analysis period.
-        relays (Optional[List[tatc.schemas.Relay]]): The relays, if any.
-        crosslinks (Optional[tatc.schemas.Crosslinks]): The crosslinks between
-            the satellites, if any.
+        settings (LinkSettings): The ground stations, and any relays and
+            crosslinks between the satellites, over the analysis period.
 
     Returns:
         Links: The links.
     """
+    period = (settings.start, settings.end)
+    crosslinks = settings.crosslinks
     frames = []
-    if stations:
-        downlinks = collect_downlinks(stations, satellites, start, end)
-        if relays:
+    if settings.stations:
+        downlinks = collect_downlinks(settings.stations, satellites, *period)
+        if settings.relays:
             downlinks = downlinks.assign(relay=None, relay_satellite=None)
         frames.append(downlinks)
-    if relays:
-        frames.append(collect_relay_contacts(relays, satellites, start, end))
+    if settings.relays:
+        frames.append(collect_relay_contacts(settings.relays, satellites, *period))
     found = None
     if crosslinks is not None:
         indices = {satellite.name: i for i, satellite in enumerate(satellites)}
         found = collect_crosslinks(
             satellites,
-            start,
-            end,
+            *period,
             links=crosslinks.links,
             pairs=(
                 None
@@ -180,56 +201,45 @@ def collect_links(  # pylint: disable=too-many-arguments
     return Links(concat(frames), found)
 
 
-@functools.lru_cache(maxsize=2)
-def _collect_links_cached(  # pylint: disable=too-many-arguments
-    satellites: Tuple[str, ...],
-    stations: Tuple[str, ...],
-    relays: Tuple[str, ...],
-    crosslinks: Optional[str],
-    start: str,
-    end: str,
-) -> Links:
+def _dump_part(settings: LinkSettings, part: Type[LinkSettings]) -> str:
     """
-    Collects links (see `collect_links`) from JSON serialized objects, keeping
-    the latest: a worker process often analyzes several chunks of points of
-    the same satellites in a row. (The links must not be changed.)
+    Serializes the part of settings that a cached result depends on, so analyses
+    that differ only in others share it.
+    """
+    return settings.model_dump_json(include=set(part.model_fields))
+
+
+@functools.lru_cache(maxsize=2)
+def _collect_links_cached(satellites: Tuple[str, ...], settings: str) -> Links:
+    """
+    Collects links (see `collect_links`) from JSON serialized satellites and
+    `LinkSettings`, keeping the latest: a worker process often analyzes several
+    chunks of points of the same satellites in a row. (The links must not be
+    changed.)
     """
     return collect_links(
-        [Satellite.model_validate_json(satellite) for satellite in satellites],
-        [GroundStation.model_validate_json(station) for station in stations],
-        datetime.fromisoformat(start),
-        datetime.fromisoformat(end),
-        relays=[Relay.model_validate_json(relay) for relay in relays],
-        crosslinks=(
-            None if crosslinks is None else Crosslinks.model_validate_json(crosslinks)
-        ),
+        deserialize_members(satellites), LinkSettings.model_validate_json(settings)
     )
 
 
 @functools.lru_cache(maxsize=1)
-def _analyze_flow_cached(  # pylint: disable=too-many-arguments
-    satellites: Tuple[str, ...],
-    stations: Tuple[str, ...],
-    relays: Tuple[str, ...],
-    start: str,
-    end: str,
-    onboard_processing: float,
-    model: str,
-) -> FlowAnalysis:
+def _analyze_flow_cached(satellites: Tuple[str, ...], settings: str) -> FlowAnalysis:
     """
-    Analyzes the flow of data of JSON serialized objects, keeping the latest (see
-    `_collect_links_cached`), with those without each member as they are analyzed.
+    Analyzes the flow of data from JSON serialized satellites and `FlowSettings`,
+    keeping the latest (see `_collect_links_cached`), with those without each
+    member as they are analyzed.
     """
-    links = _collect_links_cached(satellites, stations, relays, None, start, end)
+    options = FlowSettings.model_validate_json(settings)
+    links = _collect_links_cached(satellites, _dump_part(options, LinkSettings))
     flow = Flow.of(
         links.downlinks,
-        [Satellite.model_validate_json(satellite) for satellite in satellites],
-        [GroundStation.model_validate_json(station) for station in stations],
-        [Relay.model_validate_json(relay) for relay in relays],
-        datetime.fromisoformat(start),
-        datetime.fromisoformat(end),
-        delay=timedelta(seconds=onboard_processing),
-        model=DataFlow.model_validate_json(model),
+        deserialize_members(satellites),
+        options.stations,
+        options.relays,
+        options.start,
+        options.end,
+        delay=options.onboard_processing,
+        model=options.data_flow,
     )
     return FlowAnalysis(flow, flow.analyze())
 
@@ -422,21 +432,8 @@ def summarize_routes(
 
 
 @app.task
-def collect_latencies_task(  # pylint: disable=too-many-arguments,too-many-locals
-    points: str,
-    satellites: list,
-    stations: list,
-    start: str,
-    end: str,
-    during_contact: str,
-    include_contacts: bool,
-    *,
-    relays: Optional[list] = None,
-    crosslinks: Optional[str] = None,
-    onboard_processing: float = 0,
-    processing: float = 0,
-    data_flow: Optional[str] = None,
-    value: Optional[dict] = None,
+def collect_latencies_task(
+    points: str, satellites: list, settings: dict, include_contacts: bool
 ) -> list:
     """
     Task to collect latencies of observations of a chunk of points by
@@ -447,87 +444,55 @@ def collect_latencies_task(  # pylint: disable=too-many-arguments,too-many-local
     Args:
         points (str): Packed points.
         satellites (list): List of JSON serialized :class:`tatc.schemas.Satellite` objects.
-        stations (list): List of JSON serialized :class:`tatc.schemas.GroundStation` objects.
-        start (str): ISO 8601 serialized start time.
-        end (str): ISO 8601 serialized end time.
-        during_contact (str): The downlink of observations during a contact.
+        settings (dict): JSON serialized `LatencySettings`.
         include_contacts (bool): `True`, to include contacts and crosslinks.
-        relays (Optional[list]): List of JSON serialized :class:`tatc.schemas.Relay` objects.
-        crosslinks (Optional[str]): JSON serialized
-            :class:`tatc.schemas.Crosslinks` object, or `None` for none.
-        onboard_processing (float): The time (seconds) from an observation
-            until its data are ready to send.
-        processing (float): The time (seconds) from a downlink until the data
-            are available.
-        data_flow (Optional[str]): JSON serialized :class:`tatc.schemas.DataFlow`
-            options, or `None` for the timing of contacts alone.
-        value (Optional[dict]): JSON serialized `ValueSettings` to measure
-            the value of members, or `None`.
 
     Returns:
         list: Tagged (`lat`) packed `latencies` of observations,
-            their `routes` (see `count_routes`), and (if included) GeoJSON
-            serialized `contacts` with ground stations and `relay_contacts`,
+            their `routes` (see `count_routes`), and (if included) packed
+            `contacts` with ground stations and `relay_contacts`,
             the JSON serialized timeline of `crosslinks`, and those of `links`
             and `relay_links` with the `data_flow` summary; and, if
             measured, tagged (`value`) totals with every member and without
             each (see `total_latency`).
     """
-    links = _collect_links_cached(
-        tuple(satellites),
-        tuple(stations),
-        tuple(relays or []),
-        crosslinks,
-        start,
-        end,
-    )
+    options = LatencySettings.model_validate(settings)
+    links = _collect_links_cached(tuple(satellites), _dump_part(options, LinkSettings))
     members = deserialize_members(satellites)
-    period = (datetime.fromisoformat(start), datetime.fromisoformat(end))
     targets = unpack_frame(points)
     observations = collect_observations(
-        targets, members, *period, instrument_index=None
+        targets, members, *options.period, instrument_index=None
     )
     observations["row"] = np.arange(len(observations))
-    settings = None if value is None else ValueSettings.model_validate(value)
-    options = (
-        Crosslinks()
-        if crosslinks is None
-        else Crosslinks.model_validate_json(crosslinks)
-    )
+    crosslinks = options.crosslinks or Crosslinks()
 
     def compute(subset: gpd.GeoDataFrame, linked: Links) -> gpd.GeoDataFrame:
         return compute_latencies(
             subset,
             linked.downlinks,
-            during_contact=during_contact,
+            during_contact=options.during_contact,
             keep=["row"],
-            onboard_processing=timedelta(seconds=onboard_processing),
-            processing=timedelta(seconds=processing),
+            onboard_processing=options.onboard_processing,
+            processing=options.processing,
             crosslinks=linked.crosslinks,
-            crosslink_time=options.crosslink_time,
-            buffer_time=options.buffer_time,
+            crosslink_time=crosslinks.crosslink_time,
+            buffer_time=crosslinks.buffer_time,
         )
 
     analysis = None
-    if data_flow is None:
+    if options.data_flow is None:
         latencies = compute(observations, links)
     else:
         analysis = _analyze_flow_cached(
-            tuple(satellites),
-            tuple(stations),
-            tuple(relays or []),
-            start,
-            end,
-            onboard_processing,
-            data_flow,
+            tuple(satellites), _dump_part(options, FlowSettings)
         )
         latencies = analysis.flow.find_latencies(
-            analysis.result, observations, timedelta(seconds=processing)
+            analysis.result, observations, options.processing
         )
 
     def get_outcomes() -> Iterator[Outcome]:
         yield Outcome(latencies, analysis and get_volume(analysis.result))
-        for member in settings.members:
+        for member in options.value.members:
             if analysis is None:
                 yield Outcome(
                     leave_out(member, observations, links, latencies, compute)
@@ -535,9 +500,7 @@ def collect_latencies_task(  # pylint: disable=too-many-arguments,too-many-local
                 continue
             result = analysis.without(member)
             yield Outcome(
-                analysis.flow.find_latencies(
-                    result, observations, timedelta(seconds=processing)
-                ),
+                analysis.flow.find_latencies(result, observations, options.processing),
                 get_volume(result),
             )
 
@@ -549,7 +512,7 @@ def collect_latencies_task(  # pylint: disable=too-many-arguments,too-many-local
     }
     if include_contacts:
         contacts = links.downlinks
-        if relays:
+        if options.relays:
             relayed = contacts["relay"].notna()
             data["relay_contacts"] = pack_frame(
                 contacts.loc[relayed, RELAY_CONTACT_COLUMNS]
@@ -560,7 +523,7 @@ def collect_latencies_task(  # pylint: disable=too-many-arguments,too-many-local
             names = [member.name for member in members]
             data["crosslinks"] = build_timeline(
                 links.crosslinks,
-                period[0],
+                options.start,
                 names,
                 names,
                 target_column="crosslink_satellite",
@@ -569,11 +532,11 @@ def collect_latencies_task(  # pylint: disable=too-many-arguments,too-many-local
             flow, result = analysis.flow, analysis.result
             data["data_flow"] = flow.summarize(result).model_dump_json()
             data["links"] = flow.get_links(result, False).model_dump_json()
-            if relays:
+            if options.relays:
                 data["relay_links"] = flow.get_links(result, True).model_dump_json()
     results = [tag("lat", data)]
-    if settings is not None:
-        totals = total_latency(get_outcomes(), targets, *period, settings)
+    if options.value is not None:
+        totals = total_latency(get_outcomes(), targets, *options.period, options.value)
         results.append(tag("value", totals))
     return results
 
@@ -602,17 +565,13 @@ def collect_relay_track_task(satellite: str, display: dict, epoch: str) -> dict:
     return tag("relay", track.model_dump_json())
 
 
-def compute_latency(  # pylint: disable=too-many-arguments
+def compute_latency(
     latencies: gpd.GeoDataFrame,
     contacts: gpd.GeoDataFrame,
     points: gpd.GeoDataFrame,
     cells: gpd.GeoDataFrame,
-    stations: List[GroundStation],
-    epoch: datetime,
-    end: datetime,
     members: List[str],
-    weighting: Weighting,
-    event_response: Optional[EventResponseOptions] = None,
+    settings: LatencySettings,
 ) -> dict:
     """
     Reduces latencies of observations to statistics of points and cells,
@@ -623,19 +582,15 @@ def compute_latency(  # pylint: disable=too-many-arguments
         contacts (geopandas.GeoDataFrame): The downlink contacts.
         points (geopandas.GeoDataFrame): The points.
         cells (geopandas.GeoDataFrame): The cells.
-        stations (List[tatc.schemas.GroundStation]): The ground stations.
-        epoch (datetime.datetime): The reference time (the start of the
-            analysis period).
-        end (datetime.datetime): The end of the analysis period.
         members (List[str]): The member satellite names.
-        weighting (Weighting): The weighting of points in the summary.
-        event_response (Optional[EventResponseOptions]): Options to also
-            assess the event response of points and cells, or `None`.
+        settings (LatencySettings): The settings.
 
     Returns:
         dict: The `points`, `cells`, `timeline`, `contacts`, `stations`,
             `cell_targets`, and `summary`.
     """
+    epoch, end = settings.period
+    stations, weighting = settings.stations, settings.weighting
     reduced = reduce_latencies(latencies, targets=points).reset_index(drop=True)
     gridded = grid_latencies(reduced, cells)
     cell_targets = get_cell_targets(reduced, cells)
@@ -643,8 +598,8 @@ def compute_latency(  # pylint: disable=too-many-arguments
     summary.stations = summarize_stations(
         contacts, [station.name for station in stations], epoch, end
     )
-    if event_response is not None:
-        deadline = event_response.deadline
+    if settings.event_response is not None:
+        deadline = settings.event_response.deadline
         reduced = compute_delivery_response(
             get_deliveries(latencies), reduced, epoch, end, deadline
         )
@@ -675,19 +630,7 @@ def compute_latency(  # pylint: disable=too-many-arguments
 
 
 @app.task
-def combine_latency_task(  # pylint: disable=too-many-arguments,too-many-locals
-    results: list,
-    points: str,
-    cells: str,
-    stations: list,
-    start: str,
-    end: str,
-    colors: dict,
-    weighting: str,
-    event_response: Optional[dict] = None,
-    relays: Optional[list] = None,
-    value: Optional[dict] = None,
-) -> str:
+def combine_latency_task(results: list, points: str, cells: str, settings: dict) -> str:
     """
     Task to combine latencies of observations into latency statistics.
 
@@ -695,48 +638,27 @@ def combine_latency_task(  # pylint: disable=too-many-arguments,too-many-locals
         results (list): Tagged results of parallel tasks.
         points (str): Packed points.
         cells (str): Packed cells.
-        stations (list): List of JSON serialized :class:`tatc.schemas.GroundStation` objects.
-        start (str): ISO 8601 serialized start time (reference time).
-        end (str): ISO 8601 serialized end time.
-        colors (dict): Display colors by member satellite name.
-        weighting (str): The weighting of points in the summary (see
-            `Weighting`).
-        event_response (Optional[dict]): JSON serialized
-            `EventResponseOptions`, or `None` to skip event response.
-        relays (Optional[list]): List of JSON serialized :class:`tatc.schemas.Relay` objects.
-        value (Optional[dict]): JSON serialized `ValueSettings` of the totals
-            the parallel tasks give (tagged `value`), or `None` without them.
+        settings (dict): JSON serialized `LatencySettings`.
 
     Returns:
         str: JSON serialized `LatencyAnalysisResult`.
     """
-    animation = combine_animation(results, start, colors)
+    options = LatencySettings.model_validate(settings)
+    animation = combine_animation(results, options)
     data = untag(results, "lat")
-    latencies = concat(unpack_frame(d["latencies"], empty_latencies()) for d in data)
-    contacts = concat_contacts(data, "contacts", CONTACT_COLUMNS)
     result = LatencyAnalysisResult(
         **compute_latency(
-            latencies,
-            contacts,
+            concat(unpack_frame(d["latencies"], empty_latencies()) for d in data),
+            concat_contacts(data, "contacts", CONTACT_COLUMNS),
             unpack_frame(points),
             unpack_frame(cells, empty_frame(["cell_id"])),
-            [GroundStation.model_validate_json(station) for station in stations],
-            animation.epoch,
-            datetime.fromisoformat(end),
             animation.members,
-            Weighting(weighting),
-            (
-                None
-                if event_response is None
-                else EventResponseOptions.model_validate(event_response)
-            ),
+            options,
         ),
-        tracks=animation.tracks,
-        colors=animation.colors,
-        tatc_version=animation.tatc_version,
+        **animation.fields,
     )
     # with crosslinks or a data flow, one task gives those of every satellite
-    given = {key: value for d in data for key, value in d.items()}
+    given = {key: part for d in data for key, part in d.items()}
     for key in ("crosslinks", "links", "relay_links"):
         if key in given:
             setattr(result, key, Timeline.model_validate_json(given[key]))
@@ -744,9 +666,9 @@ def combine_latency_task(  # pylint: disable=too-many-arguments,too-many-locals
         result.summary.data_flow = DataFlowSummary.model_validate_json(
             given["data_flow"]
         )
+    relays = options.relays
     if relays:
         relay_contacts = concat_contacts(data, "relay_contacts", RELAY_CONTACT_COLUMNS)
-        relays = [Relay.model_validate_json(relay) for relay in relays]
         result.relay_contacts = build_timeline(
             relay_contacts,
             animation.epoch,
@@ -763,15 +685,14 @@ def combine_latency_task(  # pylint: disable=too-many-arguments,too-many-locals
         result.summary.relays = summarize_stations(
             relay_contacts,
             [relay.name for relay in relays],
-            animation.epoch,
-            datetime.fromisoformat(end),
+            *options.period,
             by="relay",
         )
     result.summary.routes = summarize_routes(
         [d["routes"] for d in data], bool(relays), result.crosslinks
     )
-    if value is not None:
+    if options.value is not None:
         result.summary.member_value = summarize_member_value(
-            untag(results, "value"), ValueSettings.model_validate(value)
+            untag(results, "value"), options.value
         )
     return to_response_json(result)

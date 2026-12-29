@@ -21,14 +21,8 @@ from ..celery.quota import TaskSlot
 from ..celery.utils import enqueue, get_task_result
 from ..cesium.czml import animation_packets
 from ..utils.serialization import MSGPACK_RESPONSES
-from .schemas import (
-    AnalysisRequest,
-    PointsCellsAnalysisRequest,
-    ValuedAnalysisRequest,
-)
-from .summary import get_weighting
+from .schemas import AnalysisRequest
 from .tasks import collect_member_track_task
-from .value import ValueSettings
 
 ResultT = TypeVar("ResultT", bound=BaseModel)
 ItemsT = TypeVar("ItemsT")
@@ -65,30 +59,6 @@ def serialize_members(members: List[Satellite]) -> List[str]:
     `tasks.deserialize_members`).
     """
     return [member.model_dump_json() for member in members]
-
-
-def dump_value_settings(request: PointsCellsAnalysisRequest) -> Optional[dict]:
-    """
-    Serializes the settings with which tasks measure the value of the members of
-    a design (see `value.ValueSettings`), or `None` if not requested.
-    """
-    if request.member_value is None:
-        return None
-    return ValueSettings(
-        members=request.get_valued_members(),
-        weighting=get_weighting(request.points),
-        event_response=request.event_response,
-    ).model_dump(mode="json")
-
-
-def dump_valued_members(request: ValuedAnalysisRequest) -> Optional[List[dict]]:
-    """
-    Serializes the members of a design whose value to measure (see
-    `schemas.ValuedMember`), or `None` if not requested.
-    """
-    if request.member_value is None:
-        return None
-    return [member.model_dump(mode="json") for member in request.get_valued_members()]
 
 
 def member_track_signatures(
