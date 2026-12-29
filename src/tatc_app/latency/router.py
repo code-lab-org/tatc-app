@@ -21,7 +21,7 @@ from ..celery.quota import TaskSlot, analysis_slot
 from ..celery.schemas import CeleryTask
 from ..cesium.czml import link_packets, satellite_packets, site_packets
 from ..generation.utils import resolve_cells, resolve_points
-from ..utils.serialization import to_geojson
+from ..utils.serialization import pack_frame
 from .schemas import LatencyAnalysisRequest, LatencyAnalysisResult
 from .tasks import (
     collect_latencies_task,
@@ -69,7 +69,7 @@ def enqueue_latency_analysis(
     value = dump_value_settings(request)
     together = any(option is not None for option in (crosslinks, data_flow, value))
     groups = [serialized] if together else [[member] for member in serialized]
-    chunks = [to_geojson(points_chunk) for points_chunk in chunk(points)]
+    chunks = [pack_frame(points_chunk) for points_chunk in chunk(points)]
     display = request.get_display().model_dump(mode="json")
     return enqueue_analysis(
         request,
@@ -101,8 +101,8 @@ def enqueue_latency_analysis(
             for satellite in relay.satellites
         ],
         combine_latency_task.s(
-            to_geojson(points),
-            to_geojson(cells),
+            pack_frame(points),
+            pack_frame(cells),
             stations,
             request.start.isoformat(),
             request.end.isoformat(),

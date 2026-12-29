@@ -26,7 +26,7 @@ from ..cesium.czml import link_packets, site_packets
 from ..cesium.primitives import interval, rgba
 from ..generation.schemas import PointGenerator
 from ..generation.utils import resolve_points
-from ..utils.serialization import to_geojson
+from ..utils.serialization import pack_frame
 from .schemas import (
     ImagingRequest,
     RequestStatus,
@@ -154,7 +154,7 @@ def enqueue_tasking_analysis(
         check_requests(request, len(requests))
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
-    requests_json = to_geojson(requests)
+    requests_json = pack_frame(requests)
     members = request.get_members()
     satellites = serialize_members(members)
     stations = [station.model_dump_json() for station in request.stations]

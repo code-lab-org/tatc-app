@@ -15,7 +15,7 @@ from tatc.schemas import Point
 from tatc.utils.geometry import hash_geometry
 
 from .. import limits
-from ..utils.serialization import from_geojson
+from ..utils.serialization import empty_frame, unpack_frame
 from .schemas import Cell, CellGenerator, PointGenerator
 from .tasks import generate_cells_task, generate_points_task
 
@@ -33,7 +33,7 @@ def _generate(enqueue: Callable) -> str:
             no worker generated them within `limits.GENERATION_TIMEOUT`.
 
     Returns:
-        str: The GeoJSON serialized points or cells.
+        str: The serialized points or cells.
     """
     result = enqueue()
     try:
@@ -50,12 +50,13 @@ def _generate(enqueue: Callable) -> str:
         ) from exc
 
 
-def generate_points_geojson(generator: PointGenerator) -> str:
+def generate_points(generator: PointGenerator, as_geojson: bool = False) -> str:
     """
     Generates points from a generator specification (using a worker).
 
     Args:
         generator (PointGenerator): The specification.
+        as_geojson (bool): `True`, to serialize the points as GeoJSON.
 
     Raises:
         HTTPException: (422) if the specification is not valid, for example
@@ -63,7 +64,7 @@ def generate_points_geojson(generator: PointGenerator) -> str:
             if no worker generates them in time.
 
     Returns:
-        str: The GeoJSON serialized points (with a `point_id` hash).
+        str: The packed (or GeoJSON serialized) points (with a `point_id` hash).
     """
     data = generator.model_dump(mode="json")
     return _generate(
@@ -73,16 +74,18 @@ def generate_points_geojson(generator: PointGenerator) -> str:
             generator.elevation,
             data["mask"],
             limits.MAX_POINTS,
+            as_geojson,
         )
     )
 
 
-def generate_cells_geojson(generator: CellGenerator) -> str:
+def generate_cells(generator: CellGenerator, as_geojson: bool = False) -> str:
     """
     Generates cells from a generator specification (using a worker).
 
     Args:
         generator (CellGenerator): The specification.
+        as_geojson (bool): `True`, to serialize the cells as GeoJSON.
 
     Raises:
         HTTPException: (422) if the specification is not valid, for example
@@ -90,7 +93,7 @@ def generate_cells_geojson(generator: CellGenerator) -> str:
             if no worker generates them in time.
 
     Returns:
-        str: The GeoJSON serialized cells (with a `cell_id` hash).
+        str: The packed (or GeoJSON serialized) cells (with a `cell_id` hash).
     """
     data = generator.model_dump(mode="json")
     return _generate(
@@ -100,6 +103,7 @@ def generate_cells_geojson(generator: CellGenerator) -> str:
             data["mask"],
             data["strips"],
             limits.MAX_CELLS,
+            as_geojson,
         )
     )
 
@@ -118,9 +122,7 @@ def resolve_points(points: Union[List[Point], PointGenerator]) -> gpd.GeoDataFra
             `geometry` (and `id`, for a list of points).
     """
     if isinstance(points, PointGenerator):
-        return from_geojson(
-            generate_points_geojson(points), columns=["point_id", "geometry"]
-        )
+        return unpack_frame(generate_points(points), empty_frame(["point_id"]))
     geometries = [GeoPoint(p.longitude, p.latitude, p.elevation) for p in points]
     return gpd.GeoDataFrame(
         {
@@ -145,9 +147,7 @@ def resolve_cells(cells: Union[List[Cell], CellGenerator]) -> gpd.GeoDataFrame:
             of the geometry) and `geometry`.
     """
     if isinstance(cells, CellGenerator):
-        return from_geojson(
-            generate_cells_geojson(cells), columns=["cell_id", "geometry"]
-        )
+        return unpack_frame(generate_cells(cells), empty_frame(["cell_id"]))
     geometries = [shape(cell.model_dump(exclude_none=True)) for cell in cells]
     return gpd.GeoDataFrame(
         {"cell_id": [hash_geometry(g) for g in geometries]},

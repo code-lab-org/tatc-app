@@ -55,9 +55,10 @@ from ..generation.schemas import TimeGenerator
 from ..utils.serialization import (
     concat,
     empty_frame,
-    from_geojson,
+    pack_frame,
     to_geojson,
     to_response_json,
+    unpack_frame,
 )
 from ..worker import app
 from .flow import Flow, FlowAnalysis, get_volume
@@ -105,16 +106,22 @@ class Outcome(NamedTuple):
     volume: Optional[float] = None
 
 
-def parse_latencies(data: str = '{"features": []}') -> gpd.GeoDataFrame:
+def empty_latencies() -> gpd.GeoDataFrame:
     """
-    Deserializes the latencies of observations (by default, of none).
+    Creates an empty data frame of the latencies of observations, with the types of
+    its columns.
     """
-    return from_geojson(
-        data,
-        datetimes=["observed", "downlinked"],
-        timedeltas=["latency"],
-        columns=LATENCY_COLUMNS,
-    )
+    return empty_frame(LATENCY_COLUMNS, ["observed", "downlinked"], ["latency"])
+
+
+def concat_contacts(
+    parts: List[dict], key: str, columns: List[str]
+) -> gpd.GeoDataFrame:
+    """
+    Concatenates the contacts that parallel tasks give by a key, if any.
+    """
+    empty = empty_frame(columns, ["start", "end"])
+    return concat(unpack_frame(part[key], empty) for part in parts if key in part)
 
 
 def collect_links(  # pylint: disable=too-many-arguments
@@ -325,7 +332,7 @@ def total_latency(
 
     def total(outcome: Outcome) -> Totals:
         latencies = outcome.latencies
-        latencies = parse_latencies() if latencies.empty else latencies
+        latencies = empty_latencies() if latencies.empty else latencies
         reduced = reduce_latencies(latencies, targets=points).reset_index(drop=True)
         latency = seconds(reduced["latency"])
         metrics = {"downlinked": np.isfinite(latency).astype(float), "latency": latency}
@@ -438,7 +445,7 @@ def collect_latencies_task(  # pylint: disable=too-many-arguments,too-many-local
     value of members, all of them.
 
     Args:
-        points (str): GeoJSON serialized points.
+        points (str): Packed points.
         satellites (list): List of JSON serialized :class:`tatc.schemas.Satellite` objects.
         stations (list): List of JSON serialized :class:`tatc.schemas.GroundStation` objects.
         start (str): ISO 8601 serialized start time.
@@ -458,7 +465,7 @@ def collect_latencies_task(  # pylint: disable=too-many-arguments,too-many-local
             the value of members, or `None`.
 
     Returns:
-        list: Tagged (`lat`) GeoJSON serialized `latencies` of observations,
+        list: Tagged (`lat`) packed `latencies` of observations,
             their `routes` (see `count_routes`), and (if included) GeoJSON
             serialized `contacts` with ground stations and `relay_contacts`,
             the JSON serialized timeline of `crosslinks`, and those of `links`
@@ -476,7 +483,7 @@ def collect_latencies_task(  # pylint: disable=too-many-arguments,too-many-local
     )
     members = deserialize_members(satellites)
     period = (datetime.fromisoformat(start), datetime.fromisoformat(end))
-    targets = from_geojson(points)
+    targets = unpack_frame(points)
     observations = collect_observations(
         targets, members, *period, instrument_index=None
     )
@@ -535,10 +542,8 @@ def collect_latencies_task(  # pylint: disable=too-many-arguments,too-many-local
             )
 
     data = {
-        "latencies": to_geojson(
-            empty_frame(LATENCY_COLUMNS)
-            if latencies.empty
-            else latencies[LATENCY_COLUMNS]
+        "latencies": pack_frame(
+            empty_latencies() if latencies.empty else latencies[LATENCY_COLUMNS]
         ),
         "routes": count_routes(latencies),
     }
@@ -546,11 +551,11 @@ def collect_latencies_task(  # pylint: disable=too-many-arguments,too-many-local
         contacts = links.downlinks
         if relays:
             relayed = contacts["relay"].notna()
-            data["relay_contacts"] = to_geojson(
+            data["relay_contacts"] = pack_frame(
                 contacts.loc[relayed, RELAY_CONTACT_COLUMNS]
             )
             contacts = contacts[~relayed]
-        data["contacts"] = to_geojson(contacts[CONTACT_COLUMNS])
+        data["contacts"] = pack_frame(contacts[CONTACT_COLUMNS])
         if links.crosslinks is not None:
             names = [member.name for member in members]
             data["crosslinks"] = build_timeline(
@@ -688,8 +693,8 @@ def combine_latency_task(  # pylint: disable=too-many-arguments,too-many-locals
 
     Args:
         results (list): Tagged results of parallel tasks.
-        points (str): GeoJSON serialized points.
-        cells (str): GeoJSON serialized cells.
+        points (str): Packed points.
+        cells (str): Packed cells.
         stations (list): List of JSON serialized :class:`tatc.schemas.GroundStation` objects.
         start (str): ISO 8601 serialized start time (reference time).
         end (str): ISO 8601 serialized end time.
@@ -707,18 +712,14 @@ def combine_latency_task(  # pylint: disable=too-many-arguments,too-many-locals
     """
     animation = combine_animation(results, start, colors)
     data = untag(results, "lat")
-    latencies = concat(parse_latencies(d["latencies"]) for d in data)
-    contacts = concat(
-        from_geojson(d["contacts"], datetimes=["start", "end"], columns=CONTACT_COLUMNS)
-        for d in data
-        if "contacts" in d
-    )
+    latencies = concat(unpack_frame(d["latencies"], empty_latencies()) for d in data)
+    contacts = concat_contacts(data, "contacts", CONTACT_COLUMNS)
     result = LatencyAnalysisResult(
         **compute_latency(
             latencies,
             contacts,
-            from_geojson(points),
-            from_geojson(cells, columns=["cell_id", "geometry"]),
+            unpack_frame(points),
+            unpack_frame(cells, empty_frame(["cell_id"])),
             [GroundStation.model_validate_json(station) for station in stations],
             animation.epoch,
             datetime.fromisoformat(end),
@@ -744,15 +745,7 @@ def combine_latency_task(  # pylint: disable=too-many-arguments,too-many-locals
             given["data_flow"]
         )
     if relays:
-        relay_contacts = concat(
-            from_geojson(
-                d["relay_contacts"],
-                datetimes=["start", "end"],
-                columns=RELAY_CONTACT_COLUMNS,
-            )
-            for d in data
-            if "relay_contacts" in d
-        )
+        relay_contacts = concat_contacts(data, "relay_contacts", RELAY_CONTACT_COLUMNS)
         relays = [Relay.model_validate_json(relay) for relay in relays]
         result.relay_contacts = build_timeline(
             relay_contacts,

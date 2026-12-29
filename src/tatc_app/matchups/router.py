@@ -22,7 +22,7 @@ from ..analysis.endpoints import (
 from ..celery.quota import TaskSlot, analysis_slot
 from ..celery.schemas import CeleryTask
 from ..cesium.primitives import interval, iso, label_graphics, rgba, solid
-from ..utils.serialization import to_geojson
+from ..utils.serialization import pack_frame
 from .platforms import Platforms, get_trajectory, resolve_platforms
 from .schemas import (
     FlightPath,
@@ -123,11 +123,11 @@ def enqueue_matchup_analysis(
     sites = sites.assign(platform=sites.index)[["platform", "geometry"]]
     tasks = (
         [
-            collect_site_matchups_task.s(to_geojson(part), satellites, start, end)
+            collect_site_matchups_task.s(pack_frame(part), satellites, start, end)
             for part in chunk(sites)
         ]
         + [
-            collect_radar_matchups_task.s(to_geojson(part), satellite, start, end)
+            collect_radar_matchups_task.s(pack_frame(part), satellite, start, end)
             for part in chunk(platforms.coverage, RADAR_CHUNK_SIZE)
             for satellite in satellites
         ]
@@ -149,8 +149,8 @@ def enqueue_matchup_analysis(
         members,
         tasks,
         combine_matchups_task.s(
-            to_geojson(platforms.points),
-            to_geojson(platforms.coverage),
+            pack_frame(platforms.points),
+            pack_frame(platforms.coverage),
             [list(group) for group in platforms.groups],
             flights,
             start,

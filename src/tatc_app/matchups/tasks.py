@@ -23,7 +23,12 @@ from ..analysis.schemas import ValuedMember
 from ..analysis.summary import MemberValueSummary, ValueMetrics, summarize_values
 from ..analysis.tasks import combine_animation, deserialize_members, tag, untag
 from ..analysis.value import build_member_value
-from ..utils.serialization import from_geojson, to_geojson, to_response_json
+from ..utils.serialization import (
+    empty_frame,
+    to_geojson,
+    to_response_json,
+    unpack_frame,
+)
 from ..worker import app
 from .platforms import find_covered, find_passed, sample_path
 from .schemas import (
@@ -158,7 +163,7 @@ def collect_site_matchups_task(
     observations of each.
 
     Args:
-        sites (str): GeoJSON serialized sites (with their index, `platform`).
+        sites (str): Packed sites (with their index, `platform`).
         satellites (List[str]): JSON serialized :class:`tatc.schemas.Satellite`
             objects.
         start (str): ISO 8601 serialized start time (reference time).
@@ -167,7 +172,7 @@ def collect_site_matchups_task(
     Returns:
         dict: Tagged (`matchup`) matchups.
     """
-    frame = from_geojson(sites)
+    frame = unpack_frame(sites)
     epoch = datetime.fromisoformat(start)
     # (stations of several networks may be at the same place)
     places = pd.DataFrame(
@@ -222,7 +227,7 @@ def collect_radar_matchups_task(
     any of the coverage of each, with the share of its area that it observes.
 
     Args:
-        coverage (str): GeoJSON serialized coverage of radars (with the index of
+        coverage (str): Packed coverage of radars (with the index of
             each, `platform`).
         satellite (str): JSON serialized :class:`tatc.schemas.Satellite` object.
         start (str): ISO 8601 serialized start time (reference time).
@@ -231,7 +236,7 @@ def collect_radar_matchups_task(
     Returns:
         dict: Tagged (`matchup`) matchups.
     """
-    frame = from_geojson(coverage)
+    frame = unpack_frame(coverage)
     epoch = datetime.fromisoformat(start)
     places = pd.DataFrame(
         {
@@ -732,8 +737,8 @@ def combine_matchups_task(  # pylint: disable=too-many-arguments,too-many-locals
 
     Args:
         results (list): Tagged results of parallel tasks.
-        points (str): GeoJSON serialized sites, followed by radars.
-        coverage (str): GeoJSON serialized coverage of radars.
+        points (str): Packed sites, followed by radars.
+        coverage (str): Packed coverage of radars.
         groups (List[list]): The name and kind of each network, and of other
             sites and radars.
         flights (List[str]): JSON serialized `Flight` objects.
@@ -750,9 +755,10 @@ def combine_matchups_task(  # pylint: disable=too-many-arguments,too-many-locals
     """
     animation = combine_animation(results, start, colors)
     matchups = _load_matchups(results)
-    areas = from_geojson(coverage, columns=["platform"])
+    areas = unpack_frame(coverage, empty_frame(["platform"]))
     frame = summarize_platforms(
-        from_geojson(points, columns=["name", "station", "group", "kind"]), matchups
+        unpack_frame(points, empty_frame(["name", "station", "group", "kind"])),
+        matchups,
     )
     routes = [Flight.model_validate_json(flight) for flight in flights]
     passes = [[] for _ in routes]

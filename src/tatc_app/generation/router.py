@@ -12,6 +12,7 @@ from geojson_pydantic import FeatureCollection
 from shapely.geometry import mapping
 
 from ..utils.serialization import MSGPACK_RESPONSES
+from . import utils
 from .masks import list_countries, resolve_mask
 from .schemas import (
     CellGenerator,
@@ -20,7 +21,6 @@ from .schemas import (
     RegionOutlineRequest,
     mask_spec,
 )
-from .utils import generate_cells_geojson, generate_points_geojson
 
 router = APIRouter()
 
@@ -41,7 +41,7 @@ def generate_points(generator: PointGenerator):
     Returns:
         FeatureCollection: generated points
     """
-    return json.loads(generate_points_geojson(generator))
+    return json.loads(utils.generate_points(generator, as_geojson=True))
 
 
 @router.post(
@@ -60,7 +60,7 @@ def generate_cells(generator: CellGenerator):
     Returns:
         FeatureCollection: generated cells
     """
-    return json.loads(generate_cells_geojson(generator))
+    return json.loads(utils.generate_cells(generator, as_geojson=True))
 
 
 @router.get("/countries", response_model=List[Country])

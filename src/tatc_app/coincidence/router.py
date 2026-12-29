@@ -19,7 +19,7 @@ from ..celery.quota import TaskSlot, analysis_slot
 from ..celery.schemas import CeleryTask
 from ..coverage.router import combine_coverage_signature
 from ..generation.utils import resolve_cells, resolve_points
-from ..utils.serialization import to_geojson
+from ..utils.serialization import pack_frame
 from .schemas import CoincidenceAnalysisRequest, CoincidenceAnalysisResult
 from .tasks import collect_coincidence_task
 
@@ -53,7 +53,7 @@ def enqueue_coincidence_analysis(
         members,
         [
             collect_coincidence_task.s(
-                to_geojson(points_chunk),
+                pack_frame(points_chunk),
                 serialized,
                 request.start.isoformat(),
                 request.end.isoformat(),

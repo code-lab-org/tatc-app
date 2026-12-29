@@ -25,7 +25,7 @@ from ..celery.quota import TaskSlot, analysis_slot
 from ..celery.schemas import CeleryTask
 from ..generation.utils import resolve_cells, resolve_points
 from ..satellites import is_sounder
-from ..utils.serialization import to_geojson
+from ..utils.serialization import pack_frame
 from .schemas import SoundingAnalysisRequest, SoundingAnalysisResult, SoundingSource
 from .tasks import collect_soundings_task, combine_soundings_task
 
@@ -219,8 +219,8 @@ def enqueue_sounding_analysis(
                 ).model_dump(mode="json")
                 for plan in plans
             ],
-            to_geojson(points),
-            to_geojson(cells),
+            pack_frame(points),
+            pack_frame(cells),
             start,
             end,
             request.radius,

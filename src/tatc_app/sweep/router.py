@@ -17,7 +17,7 @@ from ..celery.quota import TaskSlot, analysis_slot
 from ..celery.schemas import CeleryTask
 from ..celery.utils import enqueue
 from ..generation.utils import resolve_points
-from ..utils.serialization import to_geojson
+from ..utils.serialization import pack_frame
 from .schemas import DesignResult, SweepRequest, SweepResult
 from .tasks import combine_sweep_task, cover_design_task, size_design_task
 
@@ -53,7 +53,7 @@ def enqueue_sweep(request: SweepRequest, slot: TaskSlot = Depends(analysis_slot)
             f"(at most {limits.MAX_SWEEP_POINTS:,} over all designs). Use fewer "
             "designs, or points farther apart.",
         )
-    chunks = [to_geojson(part) for part in chunk(points)]
+    chunks = [pack_frame(part) for part in chunk(points)]
     settings = ValueSettings(
         members=[],
         weighting=get_weighting(request.points),

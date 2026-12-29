@@ -20,7 +20,7 @@ from ..analysis.value import Totals, ValueSettings, combine_totals, total_covera
 from ..coverage.tasks import aggregate, collect_sized_observations
 from ..satellites import SpaceSystem, expand_members
 from ..sizing.schemas import SizingOptions
-from ..utils.serialization import from_geojson, to_response_json
+from ..utils.serialization import to_response_json, unpack_frame
 from ..worker import app
 from .costs import size_design
 from .schemas import (
@@ -60,7 +60,7 @@ def cover_design_task(
     Args:
         index (int): The index of the design.
         systems (List[str]): JSON serialized satellites and constellations.
-        points (str): GeoJSON serialized points.
+        points (str): Packed points.
         start (str): ISO 8601 serialized start time.
         end (str): ISO 8601 serialized end time.
         settings (dict): JSON serialized `ValueSettings` (without members).
@@ -69,7 +69,7 @@ def cover_design_task(
         dict: Tagged (`coverage`) index and totals of the points (or tagged
             `problem`).
     """
-    targets = from_geojson(points)
+    targets = unpack_frame(points)
     period = (datetime.fromisoformat(start), datetime.fromisoformat(end))
     try:
         observations, _ = collect_sized_observations(
