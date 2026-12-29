@@ -196,14 +196,26 @@ class LatencyAnalysisRequest(PointsCellsAnalysisRequest):
         if self.onboard_processing >= self.end - self.start:
             raise ValueError("Onboard processing must be shorter than the analysis.")
         members = self.get_members()
-        samples = len(members) * math.ceil(
-            (self.end - self.start) / self.data_flow.step
+        # (the value of each member takes a data flow without it)
+        valued = len(self.get_valued_members())
+        samples = (
+            len(members)
+            * math.ceil((self.end - self.start) / self.data_flow.step)
+            * (1 + valued)
         )
         if samples > limits.MAX_FLOW_SAMPLES:
             raise ValueError(
                 f"Too many time steps to analyze data volumes: {samples:,} for all "
-                f"satellites (at most {limits.MAX_FLOW_SAMPLES:,}). Use a longer time "
-                "step or a shorter period."
+                "satellites"
+                + (f" in {1 + valued} data flows" if valued else "")
+                + f" (at most {limits.MAX_FLOW_SAMPLES:,}). Use a longer time step or "
+                "a shorter period"
+                + (
+                    ", or do not measure the value of each member (or only that of "
+                    "whole constellations)."
+                    if valued
+                    else "."
+                )
             )
         for problem, names in (
             (

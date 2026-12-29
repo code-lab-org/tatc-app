@@ -10,9 +10,9 @@ it does not depend on the points observed.
 @author: Paul T. Grogan <paul.grogan@asu.edu>
 """
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 import geopandas as gpd
 import numpy as np
@@ -266,6 +266,43 @@ class Flow:
         )
 
 
+def _trim(result: DataFlowResult) -> DataFlowResult:
+    """
+    Trims a result to what finds the latencies of observations and the volume
+    delivered, as the storage of every satellite over time takes much more memory.
+    """
+    return replace(
+        result,
+        schedule=result.schedule.iloc[:0],
+        # (only the times of the grid)
+        storage=result.storage[["time"]].drop_duplicates(ignore_index=True),
+        utilization=result.utilization.iloc[:0],
+    )
+
+
+@dataclass(frozen=True)
+class FlowAnalysis:
+    """
+    The result of a data flow, and of those without each member of the design,
+    kept once analyzed: they do not depend on the points observed, so the chunks
+    of points that a worker process analyzes share them.
+    """
+
+    flow: Flow
+    result: DataFlowResult
+    _without: Dict[tuple, DataFlowResult] = field(default_factory=dict)
+
+    def without(self, member: ValuedMember) -> DataFlowResult:
+        """
+        Gets the result of the data flow without a member of the design (only to
+        find latencies and the volume delivered).
+        """
+        key = (member.kind, member.name, *member.satellites)
+        if key not in self._without:
+            self._without[key] = _trim(self.flow.without(member).analyze())
+        return self._without[key]
+
+
 def _optional(value):
     """
     Replaces a missing value with `None`.
@@ -273,8 +310,8 @@ def _optional(value):
     return None if pd.isna(value) else value
 
 
-def get_volume(result: Optional[DataFlowResult]) -> Optional[float]:
+def get_volume(result: DataFlowResult) -> float:
     """
-    Gets the volume (bits) delivered in a data flow, if any.
+    Gets the volume (bits) delivered in a data flow.
     """
-    return None if result is None else float(result.summary["delivered"].sum())
+    return float(result.summary["delivered"].sum())

@@ -24,6 +24,11 @@ by `__version__` in `src/tatc_app/__init__.py`.
 
 ### Changed
 
+- Latency analyses that measure the value of each member from data volumes analyze
+  the flow of data without each member once in each worker process, rather than for
+  every chunk of points. Each flow without a member counts toward
+  `TATC_MAX_FLOW_SAMPLES`, so long analyses of many satellites may need a longer
+  time step, or to measure the value of whole constellations.
 - Browser tests run on four machines in CI, each with a quarter of the tests
   (`TATC_BROWSER_SHARD`, such as `1/4`), and those marked `no_globe`, such as tests
   of forms, do not draw the globe.
