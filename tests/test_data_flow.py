@@ -32,8 +32,9 @@ from tatc.schemas import (
 
 from tatc_app import limits
 from tatc_app.analysis import endpoints
-from tatc_app.analysis.schemas import EventResponseOptions
+from tatc_app.analysis.schemas import EventResponseOptions, MemberValueOptions
 from tatc_app.generation.schemas import CellGenerator, PointGenerator
+from tatc_app.latency import tasks
 from tatc_app.latency.flow import Flow
 from tatc_app.latency.schemas import (
     DataFlowOptions,
@@ -47,6 +48,7 @@ from .base import TatcTestCase
 START = datetime(2026, 1, 1, tzinfo=timezone.utc)
 END = START + timedelta(hours=12)
 MINUTE = timedelta(minutes=1)
+ANALYZE = Flow.analyze
 
 
 class DataFlowTestCase(TatcTestCase):
@@ -347,6 +349,20 @@ class DataFlowTestCase(TatcTestCase):
             timed.summary.event_response.within_deadline,
         )
 
+    def test_member_flows_of_chunks(self):
+        # the flow without each member is analyzed once for all chunks of points
+        tasks._analyze_flow_cached.cache_clear()
+        options = {
+            "member_value": MemberValueOptions(satellites="systems"),
+            "onboard_processing": 7 * MINUTE,
+        }
+        with mock.patch.object(Flow, "analyze", autospec=True) as analyze:
+            analyze.side_effect = ANALYZE
+            result = self.run_latency(**options)
+        # (in several chunks of 20)
+        self.assertGreater(result.summary.points, 20)
+        self.assertEqual(analyze.call_count, 2 + len(self.stations))
+
     def test_resources(self):
         # the rates of a satellite's resources and instruments
         satellite = Satellite(
@@ -411,3 +427,11 @@ class DataFlowTestCase(TatcTestCase):
             self.assertEqual(response.status_code, 422)
             self.assertIn("Too many time steps", response.text)
             self.request(data_flow=DataFlowOptions(step=31))
+        # and in the data flows without the constellation and each station
+        count = 8640 * (2 + len(self.stations))
+        options = {"member_value": MemberValueOptions(satellites="systems")}
+        with mock.patch.object(limits, "MAX_FLOW_SAMPLES", count):
+            self.request(**options)
+        with mock.patch.object(limits, "MAX_FLOW_SAMPLES", count - 1):
+            with self.assertRaisesRegex(ValueError, "data flows"):
+                self.request(**options)

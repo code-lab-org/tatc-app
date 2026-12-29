@@ -261,8 +261,8 @@ deployment stays responsive. Set these limits for the server:
    analysis with crosslinks, whose pairs grow with its square, and of its
    relay satellites (default: `100` each)
  * `TATC_MAX_FLOW_SAMPLES`: maximum number of time steps of a latency
-   analysis with data volumes, over all of its satellites (default:
-   `3000000`)
+   analysis with data volumes, over all of its satellites, and again without
+   each member whose value it measures (default: `3000000`)
  * `TATC_MAX_VALUED_MEMBERS`: maximum number of members of a design
    (satellites or constellations, ground stations, and relays) whose value an
    analysis measures (default: `100`)

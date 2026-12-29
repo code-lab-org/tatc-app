@@ -13,7 +13,6 @@ import geopandas as gpd
 import numpy as np
 import pandas as pd
 from tatc.analysis import (
-    DataFlowResult,
     collect_crosslinks,
     collect_downlinks,
     collect_observations,
@@ -61,7 +60,7 @@ from ..utils.serialization import (
     to_response_json,
 )
 from ..worker import app
-from .flow import Flow, get_volume
+from .flow import Flow, FlowAnalysis, get_volume
 from .schemas import LatencyAnalysisResult
 
 LATENCY_COLUMNS = [
@@ -209,10 +208,10 @@ def _analyze_flow_cached(  # pylint: disable=too-many-arguments
     end: str,
     onboard_processing: float,
     model: str,
-) -> Tuple[Flow, DataFlowResult]:
+) -> FlowAnalysis:
     """
     Analyzes the flow of data of JSON serialized objects, keeping the latest (see
-    `_collect_links_cached`).
+    `_collect_links_cached`), with those without each member as they are analyzed.
     """
     links = _collect_links_cached(satellites, stations, relays, None, start, end)
     flow = Flow.of(
@@ -225,7 +224,7 @@ def _analyze_flow_cached(  # pylint: disable=too-many-arguments
         delay=timedelta(seconds=onboard_processing),
         model=DataFlow.model_validate_json(model),
     )
-    return flow, flow.analyze()
+    return FlowAnalysis(flow, flow.analyze())
 
 
 def get_deliveries(latencies: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
@@ -502,11 +501,11 @@ def collect_latencies_task(  # pylint: disable=too-many-arguments,too-many-local
             buffer_time=options.buffer_time,
         )
 
-    flow, flow_result = None, None
+    analysis = None
     if data_flow is None:
         latencies = compute(observations, links)
     else:
-        flow, flow_result = _analyze_flow_cached(
+        analysis = _analyze_flow_cached(
             tuple(satellites),
             tuple(stations),
             tuple(relays or []),
@@ -515,22 +514,21 @@ def collect_latencies_task(  # pylint: disable=too-many-arguments,too-many-local
             onboard_processing,
             data_flow,
         )
-        latencies = flow.find_latencies(
-            flow_result, observations, timedelta(seconds=processing)
+        latencies = analysis.flow.find_latencies(
+            analysis.result, observations, timedelta(seconds=processing)
         )
 
     def get_outcomes() -> Iterator[Outcome]:
-        yield Outcome(latencies, get_volume(flow_result))
+        yield Outcome(latencies, analysis and get_volume(analysis.result))
         for member in settings.members:
-            if flow is None:
+            if analysis is None:
                 yield Outcome(
                     leave_out(member, observations, links, latencies, compute)
                 )
                 continue
-            rest = flow.without(member)
-            result = rest.analyze()
+            result = analysis.without(member)
             yield Outcome(
-                rest.find_latencies(
+                analysis.flow.find_latencies(
                     result, observations, timedelta(seconds=processing)
                 ),
                 get_volume(result),
@@ -562,13 +560,12 @@ def collect_latencies_task(  # pylint: disable=too-many-arguments,too-many-local
                 names,
                 target_column="crosslink_satellite",
             ).model_dump_json()
-        if flow is not None:
-            data["data_flow"] = flow.summarize(flow_result).model_dump_json()
-            data["links"] = flow.get_links(flow_result, False).model_dump_json()
+        if analysis is not None:
+            flow, result = analysis.flow, analysis.result
+            data["data_flow"] = flow.summarize(result).model_dump_json()
+            data["links"] = flow.get_links(result, False).model_dump_json()
             if relays:
-                data["relay_links"] = flow.get_links(
-                    flow_result, True
-                ).model_dump_json()
+                data["relay_links"] = flow.get_links(result, True).model_dump_json()
     results = [tag("lat", data)]
     if settings is not None:
         totals = total_latency(get_outcomes(), targets, *period, settings)
