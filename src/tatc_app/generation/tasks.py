@@ -17,7 +17,7 @@ from tatc.generation.points import (
 from tatc.utils.surface import compute_number_samples
 
 from .. import limits
-from ..utils.serialization import to_geojson
+from ..utils.serialization import pack_frame, to_geojson
 from ..worker import app
 from .masks import resolve_mask
 from .schemas import PointGeneratorMethod
@@ -136,6 +136,7 @@ def generate_points_task(
     elevation: float,
     mask: Optional[Union[dict, str]] = None,
     max_count: Optional[int] = None,
+    as_geojson: bool = False,
 ) -> str:
     """
     Task to generate points.
@@ -147,13 +148,15 @@ def generate_points_task(
         mask (Optional[Union[dict, str]]): Optional mask to constrain points
             (see `resolve_mask`).
         max_count (Optional[int]): Optional maximum number of points.
+        as_geojson (bool): `True`, to serialize the points as GeoJSON to respond with,
+            rather than to analyze.
 
     Raises:
         ValueError: if the generation would exceed `limits.MAX_GRID_CANDIDATES`
             candidates, or generates more than `max_count` points.
 
     Returns:
-        str: GeoJSON serialized points.
+        str: The packed (or GeoJSON serialized) points.
     """
     method = PointGeneratorMethod(method)
     shape = resolve_mask(mask)
@@ -168,7 +171,7 @@ def generate_points_task(
     )
     points = POINT_GENERATORS[method](distance, elevation, shape)
     check_count(len(points), max_count, "points")
-    return to_geojson(points)
+    return to_geojson(points) if as_geojson else pack_frame(points)
 
 
 @app.task
@@ -178,6 +181,7 @@ def generate_cells_task(
     mask: Optional[Union[dict, str]] = None,
     strips: Optional[str] = None,
     max_count: Optional[int] = None,
+    as_geojson: bool = False,
 ) -> str:
     """
     Task to generate equally spaced cells.
@@ -189,16 +193,18 @@ def generate_cells_task(
             (see `resolve_mask`).
         strips (Optional[str]): Optional strips (`lat` or `lon`).
         max_count (Optional[int]): Optional maximum number of cells.
+        as_geojson (bool): `True`, to serialize the cells as GeoJSON to respond with,
+            rather than to analyze.
 
     Raises:
         ValueError: if the generation would exceed `limits.MAX_GRID_CANDIDATES`
             candidates, or generates more than `max_count` cells.
 
     Returns:
-        str: GeoJSON serialized cells.
+        str: The packed (or GeoJSON serialized) cells.
     """
     shape = resolve_mask(mask)
     check_candidates(count_uniform_candidates(distance, shape, strips), "cells")
     cells = generate_cells_uniform_spacing(distance, elevation, shape, strips)
     check_count(len(cells), max_count, "cells")
-    return to_geojson(cells)
+    return to_geojson(cells) if as_geojson else pack_frame(cells)

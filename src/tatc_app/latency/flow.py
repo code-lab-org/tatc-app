@@ -12,7 +12,7 @@ it does not depend on the points observed.
 
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
-from typing import Dict, List, Optional
+from typing import Dict, List
 
 import geopandas as gpd
 import numpy as np

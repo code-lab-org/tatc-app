@@ -37,7 +37,14 @@ from ..analysis.summary import (
 from ..analysis.tasks import combine_animation, deserialize_members, tag, untag
 from ..analysis.timeline import build_timeline
 from ..analysis.value import build_member_value
-from ..utils.serialization import concat, from_geojson, to_geojson, to_response_json
+from ..utils.serialization import (
+    concat,
+    empty_frame,
+    pack_frame,
+    to_geojson,
+    to_response_json,
+    unpack_frame,
+)
 from ..worker import app
 from .schemas import (
     Image,
@@ -48,7 +55,6 @@ from .schemas import (
     TaskingSummary,
 )
 
-REQUEST_TIMES = ("onset", "expires")
 WINDOW_TIMES = ("start", "end")
 CONTACT_TIMES = ("start", "epoch", "end")
 
@@ -66,7 +72,7 @@ def read_requests(requests: str) -> gpd.GeoDataFrame:
     """
     Deserializes requests (see `router.resolve_requests`), labeled by index.
     """
-    return from_geojson(requests, datetimes=REQUEST_TIMES, timedeltas=["dwell"])
+    return unpack_frame(requests)
 
 
 @app.task
@@ -83,7 +89,7 @@ def collect_opportunities_task(  # pylint: disable=too-many-arguments
     and its contacts with ground stations.
 
     Args:
-        requests (str): GeoJSON serialized requests.
+        requests (str): Packed requests.
         satellite (str): JSON serialized :class:`tatc.schemas.Satellite` object.
         stations (List[str]): JSON serialized :class:`tatc.schemas.GroundStation`
             objects, by which it receives requests, or none if it knows of them.
@@ -93,7 +99,7 @@ def collect_opportunities_task(  # pylint: disable=too-many-arguments
             it may be sent.
 
     Returns:
-        list: Tagged GeoJSON serialized opportunities (`opportunity`) and, with
+        list: Tagged packed opportunities (`opportunity`) and, with
             ground stations, contacts (`contact`).
     """
     imager = Satellite.model_validate_json(satellite)
@@ -119,9 +125,9 @@ def collect_opportunities_task(  # pylint: disable=too-many-arguments
         uplinks=uplinks,
         command_delay=timedelta(seconds=command_delay),
     )
-    results = [tag("opportunity", to_geojson(opportunities))]
+    results = [tag("opportunity", pack_frame(opportunities))]
     if contacts is not None:
-        results.append(tag("contact", to_geojson(contacts)))
+        results.append(tag("contact", pack_frame(contacts)))
     return results
 
 
@@ -440,7 +446,7 @@ def schedule_tasks_task(  # pylint: disable=too-many-arguments,too-many-locals
 
     Args:
         results (list): Tagged results of parallel tasks.
-        requests (str): GeoJSON serialized requests.
+        requests (str): Packed requests.
         satellites (List[str]): JSON serialized :class:`tatc.schemas.Satellite`
             objects.
         start (str): ISO 8601 serialized start time (reference time).
@@ -465,17 +471,18 @@ def schedule_tasks_task(  # pylint: disable=too-many-arguments,too-many-locals
     period = (animation.epoch, datetime.fromisoformat(end))
     members = deserialize_members(satellites)
     opportunities = concat(
-        from_geojson(data, datetimes=WINDOW_TIMES, columns=OPPORTUNITY_COLUMNS)
+        unpack_frame(data, empty_frame(OPPORTUNITY_COLUMNS, WINDOW_TIMES))
         for data in untag(results, "opportunity")
     )
     receivers = [GroundStation.model_validate_json(station) for station in stations]
     contacts = None
     if receivers:
         contacts = concat(
-            from_geojson(
+            unpack_frame(
                 data,
-                datetimes=CONTACT_TIMES,
-                columns=["ground_station", "satellite", *CONTACT_TIMES],
+                empty_frame(
+                    ["ground_station", "satellite", *CONTACT_TIMES], CONTACT_TIMES
+                ),
             )
             for data in untag(results, "contact")
         )

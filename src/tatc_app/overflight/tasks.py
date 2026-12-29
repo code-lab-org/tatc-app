@@ -19,11 +19,15 @@ from tatc.schemas import Satellite
 
 from ..analysis.tasks import combine_animation, tag, untag
 from ..analysis.timeline import build_timeline
-from ..utils.serialization import concat, from_geojson, to_geojson, to_response_json
+from ..utils.serialization import (
+    concat,
+    pack_frame,
+    to_geojson,
+    to_response_json,
+    unpack_frame,
+)
 from ..worker import app
 from .schemas import OverflightAnalysisResult
-
-TIME_COLUMNS = ["start", "epoch", "end"]
 
 
 @app.task
@@ -39,7 +43,7 @@ def collect_observations_task(
     Task to collect observations of points by one satellite.
 
     Args:
-        points (str): GeoJSON serialized points.
+        points (str): Packed points.
         satellite (str): JSON serialized :class:`tatc.schemas.Satellite` object.
         instrument_index (Optional[int]): Instrument index, or `None` for all.
         start (str): ISO 8601 serialized start time.
@@ -47,17 +51,17 @@ def collect_observations_task(
         omit_solar (bool): `True`, if solar angles can be omitted to improve computation speed.
 
     Returns:
-        dict: Tagged (`obs`) GeoJSON serialized observations.
+        dict: Tagged (`obs`) packed observations.
     """
     results = collect_observations(
-        from_geojson(points),
+        unpack_frame(points),
         Satellite.model_validate_json(satellite),
         datetime.fromisoformat(start),
         datetime.fromisoformat(end),
         instrument_index,
         omit_solar,
     )
-    return tag("obs", to_geojson(results))
+    return tag("obs", pack_frame(results))
 
 
 def compute_overflights(
@@ -108,7 +112,7 @@ def combine_overflights_task(
 
     Args:
         results (list): Tagged results of parallel tasks.
-        points (str): GeoJSON serialized points.
+        points (str): Packed points.
         start (str): ISO 8601 serialized start time (reference time).
         colors (dict): Display colors by member satellite name.
 
@@ -116,13 +120,11 @@ def combine_overflights_task(
         str: JSON serialized `OverflightAnalysisResult`.
     """
     animation = combine_animation(results, start, colors)
-    observations = concat(
-        from_geojson(data, datetimes=TIME_COLUMNS) for data in untag(results, "obs")
-    )
+    observations = concat(unpack_frame(data) for data in untag(results, "obs"))
     return to_response_json(
         OverflightAnalysisResult(
             **compute_overflights(
-                observations, from_geojson(points), animation.epoch, animation.members
+                observations, unpack_frame(points), animation.epoch, animation.members
             ),
             tracks=animation.tracks,
             colors=animation.colors,

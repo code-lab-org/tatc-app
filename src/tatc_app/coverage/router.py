@@ -23,7 +23,7 @@ from ..analysis.summary import get_weighting
 from ..celery.quota import TaskSlot, analysis_slot
 from ..celery.schemas import CeleryTask
 from ..generation.utils import resolve_cells, resolve_points
-from ..utils.serialization import to_geojson
+from ..utils.serialization import pack_frame
 from .schemas import CoverageAnalysisRequest, CoverageAnalysisResult
 from .tasks import collect_coverage_task, combine_coverage_task
 
@@ -59,8 +59,8 @@ def combine_coverage_signature(
         celery.canvas.Signature: The task signature.
     """
     return combine_coverage_task.s(
-        to_geojson(points),
-        to_geojson(cells),
+        pack_frame(points),
+        pack_frame(cells),
         request.start.isoformat(),
         request.end.isoformat(),
         request.get_member_colors(),
@@ -96,7 +96,7 @@ def enqueue_coverage_analysis(
         members,
         [
             collect_coverage_task.s(
-                to_geojson(points_chunk),
+                pack_frame(points_chunk),
                 serialized,
                 request.start.isoformat(),
                 request.end.isoformat(),

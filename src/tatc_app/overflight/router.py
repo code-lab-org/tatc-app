@@ -18,7 +18,7 @@ from ..celery.quota import TaskSlot, analysis_slot
 from ..celery.schemas import CeleryTask
 from ..cesium.czml import link_packets, site_packets
 from ..generation.utils import resolve_points
-from ..utils.serialization import to_geojson
+from ..utils.serialization import pack_frame
 from .schemas import OverflightAnalysisRequest, OverflightAnalysisResult
 from .tasks import collect_observations_task, combine_overflights_task
 
@@ -43,7 +43,7 @@ def enqueue_overflight_analysis(
         CeleryTask: Queued task.
     """
     members = request.get_members()
-    points_json = to_geojson(resolve_points(request.points))
+    points_json = pack_frame(resolve_points(request.points))
     return enqueue_analysis(
         request,
         members,

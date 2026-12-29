@@ -38,9 +38,10 @@ from ..analysis.tasks import (
 from ..utils.serialization import (
     concat,
     empty_frame,
-    from_geojson,
+    pack_frame,
     to_geojson,
     to_response_json,
+    unpack_frame,
 )
 from ..worker import app
 from .footprints import collect_step_footprints
@@ -353,7 +354,7 @@ def collect_swath_window_task(  # pylint: disable=too-many-arguments
             coincident footprints are between systems.
 
     Returns:
-        list: Tagged GeoJSON (or JSON) serialized results of the window.
+        list: Tagged serialized results of the window.
     """
     results = analyze_window(
         deserialize_members(members),
@@ -375,19 +376,21 @@ def collect_swath_window_task(  # pylint: disable=too-many-arguments
             (
                 frame.to_json(orient="records")
                 if kind == "differences"
-                else to_geojson(frame)
+                else pack_frame(frame)
             ),
         )
         for kind, frame in results.items()
     ]
 
 
-def _frames(results: list, kind: str, **kwargs) -> gpd.GeoDataFrame:
+def _frames(results: list, kind: str, *columns) -> gpd.GeoDataFrame:
     """
-    Concatenates the (GeoJSON serialized) frames of a kind of the windows.
+    Concatenates the frames of a kind of the windows, with the columns (and those of
+    them that are date times) of none.
     """
     return concat(
-        from_geojson(data, **kwargs) for data in untag(results, f"swath-{kind}")
+        unpack_frame(data, empty_frame(*columns))
+        for data in untag(results, f"swath-{kind}")
     )
 
 
@@ -424,7 +427,7 @@ def combine_swaths_task(  # pylint: disable=too-many-arguments,too-many-locals
     end_time = datetime.fromisoformat(end)
 
     swaths = _merge_segments(
-        _frames(results, "swaths", datetimes=["start", "end"], columns=SWATH_COLUMNS),
+        _frames(results, "swaths", SWATH_COLUMNS, ["start", "end"]),
         ["satellite", "instrument", "segment"],
         SWATH_COLUMNS,
     )
@@ -458,17 +461,17 @@ def _region_results(
     observations = _frames(
         results,
         "observations",
-        datetimes=["start", "epoch", "end"],
-        columns=OBSERVATION_COLUMNS,
+        OBSERVATION_COLUMNS,
+        ["start", "epoch", "end"],
     )
     pairs = common = differences = None
     if coincidence:
         pairs = _merge_segments(
-            _frames(results, "pairs", datetimes=["start", "end"], columns=PAIR_COLUMNS),
+            _frames(results, "pairs", PAIR_COLUMNS, ["start", "end"]),
             ["satellite_1", "satellite_2", "segment"],
             PAIR_COLUMNS,
         )
-        common = _frames(results, "common", columns=PIECE_COLUMNS)
+        common = _frames(results, "common", PIECE_COLUMNS)
         differences = np.array(
             [
                 row["seconds"]
@@ -479,7 +482,7 @@ def _region_results(
         )
     summary, aggregated = summarize_region(
         geometry,
-        _frames(results, "area", columns=PIECE_COLUMNS),
+        _frames(results, "area", PIECE_COLUMNS),
         observations,
         start_time,
         end_time,

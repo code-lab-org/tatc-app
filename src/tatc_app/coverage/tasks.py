@@ -47,9 +47,11 @@ from ..analysis.timeline import build_timeline
 from ..analysis.value import ValueSettings, summarize_member_value, total_coverage
 from ..utils.serialization import (
     concat,
-    from_geojson,
+    empty_frame,
+    pack_frame,
     to_geojson,
     to_response_json,
+    unpack_frame,
 )
 from ..worker import app
 from .schemas import CoverageAnalysisResult, SampleSizeOptions, SufficiencyOptions
@@ -78,24 +80,14 @@ class SizedObservations(NamedTuple):
     sizes: Optional[pd.DataFrame]
 
 
-def parse_observations(data: str) -> gpd.GeoDataFrame:
-    """
-    Deserializes aggregated observations.
-    """
-    return from_geojson(
-        data,
-        datetimes=["start", "epoch", "end"],
-        timedeltas=["access", "revisit"],
-        columns=OBSERVATION_COLUMNS,
-    )
-
-
 def empty_observations() -> gpd.GeoDataFrame:
     """
     Creates an empty data frame of aggregated observations, with the types of
     its columns.
     """
-    return parse_observations('{"features": []}')
+    return empty_frame(
+        OBSERVATION_COLUMNS, ["start", "epoch", "end"], ["access", "revisit"]
+    )
 
 
 def aggregate(observations: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
@@ -154,7 +146,7 @@ def collect_coverage_task(
     Task to collect and aggregate observations of a chunk of points.
 
     Args:
-        points (str): GeoJSON serialized points.
+        points (str): Packed points.
         satellites (list): List of JSON serialized :class:`tatc.schemas.Satellite` objects.
         start (str): ISO 8601 serialized start time.
         end (str): ISO 8601 serialized end time.
@@ -164,7 +156,7 @@ def collect_coverage_task(
             the value of members, or `None`.
 
     Returns:
-        list: Tagged (`obs`) GeoJSON serialized aggregated observations, and,
+        list: Tagged (`obs`) packed aggregated observations, and,
             if sized, tagged (`size`) JSON serialized sample sizes of the
             observed points, and, if measured, tagged (`value`) totals with
             every member and without each (see `value.total_coverage`).
@@ -172,12 +164,12 @@ def collect_coverage_task(
     options = (
         None if sample_size is None else SampleSizeOptions.model_validate(sample_size)
     )
-    targets = from_geojson(points)
+    targets = unpack_frame(points)
     period = (datetime.fromisoformat(start), datetime.fromisoformat(end))
     observations, sizes = collect_sized_observations(
         targets, deserialize_members(satellites), *period, options
     )
-    results = [tag("obs", to_geojson(aggregate(observations)))]
+    results = [tag("obs", pack_frame(aggregate(observations)))]
     if sizes is not None:
         results.append(tag("size", sizes.to_json(orient="records")))
     if value is not None:
@@ -305,8 +297,8 @@ def combine_coverage_task(
 
     Args:
         results (list): Tagged results of parallel tasks.
-        points (str): GeoJSON serialized points.
-        cells (str): GeoJSON serialized cells.
+        points (str): Packed points.
+        cells (str): Packed cells.
         start (str): ISO 8601 serialized start time (reference time).
         end (str): ISO 8601 serialized end time.
         colors (dict): Display colors by member satellite name.
@@ -330,12 +322,14 @@ def combine_coverage_task(
         [row for data in untag(results, "size") for row in json.loads(data)],
         columns=POINT_COLUMNS,
     )
-    observations = concat(parse_observations(data) for data in untag(results, "obs"))
+    observations = concat(
+        unpack_frame(data, empty_observations()) for data in untag(results, "obs")
+    )
     result = CoverageAnalysisResult(
         **compute_coverage(
             observations,
-            from_geojson(points),
-            from_geojson(cells, columns=["cell_id", "geometry"]),
+            unpack_frame(points),
+            unpack_frame(cells, empty_frame(["cell_id"])),
             animation.epoch,
             datetime.fromisoformat(end),
             animation.members,

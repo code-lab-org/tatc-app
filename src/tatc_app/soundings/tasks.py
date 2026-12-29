@@ -34,7 +34,7 @@ from ..analysis.timeline import seconds_since
 from ..analysis.value import ValueSettings, summarize_member_value, total_coverage
 from ..coverage.schemas import SufficiencyOptions
 from ..coverage.tasks import aggregate, compute_coverage
-from ..utils.serialization import empty_frame, from_geojson, to_response_json
+from ..utils.serialization import empty_frame, to_response_json, unpack_frame
 from ..worker import app
 from .schemas import (
     LATITUDE_BAND,
@@ -431,8 +431,8 @@ def combine_soundings_task(  # pylint: disable=too-many-arguments,too-many-local
     Args:
         results (list): Tagged results of parallel tasks.
         sources (List[dict]): JSON serialized `SoundingSource` of each instrument.
-        points (str): GeoJSON serialized points.
-        cells (str): GeoJSON serialized cells.
+        points (str): Packed points.
+        cells (str): Packed cells.
         start (str): ISO 8601 serialized start time (reference time).
         end (str): ISO 8601 serialized end time.
         radius (float): The distance (meters) from a point within which a
@@ -461,8 +461,8 @@ def combine_soundings_task(  # pylint: disable=too-many-arguments,too-many-local
         }
     ).sort_values(["time", "source"], kind="stable", ignore_index=True)
     transmitters = sorted(soundings["transmitter"].dropna().unique())
-    targets = from_geojson(points, columns=["point_id", "geometry"])
-    regions = from_geojson(cells, columns=["cell_id", "geometry"])
+    targets = unpack_frame(points, empty_frame(["point_id"]))
+    regions = unpack_frame(cells, empty_frame(["cell_id"]))
     observations = observe_points(
         targets, soundings, instruments, radius, animation.epoch
     )

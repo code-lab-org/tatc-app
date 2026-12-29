@@ -26,7 +26,7 @@ from ..analysis.sample_sizes import drop_coarse, size_observations
 from ..analysis.tasks import deserialize_members, tag
 from ..analysis.value import ValueSettings, total_coverage
 from ..coverage.tasks import OBSERVATION_COLUMNS, empty_observations
-from ..utils.serialization import from_geojson, to_geojson
+from ..utils.serialization import pack_frame, unpack_frame
 from ..worker import app
 
 # joins a member's name to its instrument's while platforms are systems
@@ -167,7 +167,7 @@ def collect_coincidence_task(  # pylint: disable=too-many-arguments
     Task to collect the coincident observations of a chunk of points.
 
     Args:
-        points (str): GeoJSON serialized points.
+        points (str): Packed points.
         satellites (list): List of JSON serialized :class:`tatc.schemas.Satellite` objects.
         start (str): ISO 8601 serialized start time.
         end (str): ISO 8601 serialized end time.
@@ -184,12 +184,12 @@ def collect_coincidence_task(  # pylint: disable=too-many-arguments
             the value of members, or `None`.
 
     Returns:
-        list: Tagged (`obs`) GeoJSON serialized aggregated coincident
+        list: Tagged (`obs`) packed aggregated coincident
             observations, and, if measured, tagged (`value`) totals with every
             member and without each (combined by
             `coverage.tasks.combine_coverage_task`).
     """
-    targets = from_geojson(points)
+    targets = unpack_frame(points)
     period = (datetime.fromisoformat(start), datetime.fromisoformat(end))
     observations = collect_fine_observations(
         targets, deserialize_members(satellites), *period, max_sample_size
@@ -201,7 +201,7 @@ def collect_coincidence_task(  # pylint: disable=too-many-arguments
         instantaneous=instantaneous,
         systems=systems,
     )
-    results = [tag("obs", to_geojson(aggregate(observations)))]
+    results = [tag("obs", pack_frame(aggregate(observations)))]
     if value is not None:
         settings = ValueSettings.model_validate(value)
         results.append(
