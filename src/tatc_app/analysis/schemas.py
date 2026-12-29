@@ -40,7 +40,7 @@ from ..satellites import (
     validate_views,
 )
 from ..utils.schemas import CamelModel
-from .summary import MemberKind
+from .metrics import MemberKind
 from .tracks import OrbitTracks
 
 # default duration and step, and maximum number of steps, of the display

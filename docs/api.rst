@@ -40,11 +40,11 @@ shares of the region, and distributions of the points' statistics, weighted
 by the area each point represents for points equally spaced in latitude and
 longitude (see ``Weighting``).
 
-.. autopydantic_model:: tatc_app.analysis.summary.Distribution
+.. autopydantic_model:: tatc_app.analysis.metrics.Distribution
 
-.. autopydantic_model:: tatc_app.analysis.summary.Histogram
+.. autopydantic_model:: tatc_app.analysis.metrics.Histogram
 
-.. autopydantic_model:: tatc_app.analysis.summary.CoverageCurve
+.. autopydantic_model:: tatc_app.analysis.metrics.CoverageCurve
 
 Coverage and Revisit
 ^^^^^^^^^^^^^^^^^^^^
@@ -53,7 +53,7 @@ Coverage and Revisit
 
 .. autopydantic_model:: tatc_app.coverage.schemas.CoverageAnalysisResult
 
-.. autopydantic_model:: tatc_app.analysis.summary.CoverageSummary
+.. autopydantic_model:: tatc_app.analysis.metrics.CoverageSummary
 
 A coverage analysis may also assess sampling sufficiency (``sufficiency`` of
 its request): how well the observations of each point estimate the mean of a
@@ -62,7 +62,7 @@ they spread in time and local time of day.
 
 .. autopydantic_model:: tatc_app.coverage.schemas.SufficiencyOptions
 
-.. autopydantic_model:: tatc_app.analysis.summary.SufficiencySummary
+.. autopydantic_model:: tatc_app.analysis.metrics.SufficiencySummary
 
 A coverage (or coincidence) analysis may also size the ground samples of
 observations (``sample_size`` of its request): the larger of each
@@ -73,7 +73,7 @@ coverage (or coincidence) is computed.
 
 .. autopydantic_model:: tatc_app.coverage.schemas.SampleSizeOptions
 
-.. autopydantic_model:: tatc_app.analysis.summary.SampleSizeSummary
+.. autopydantic_model:: tatc_app.analysis.metrics.SampleSizeSummary
 
 A coverage, coincidence, sounding, or latency analysis may also assess event response
 (``event_response`` of its request), for events equally likely to begin at any
@@ -88,7 +88,7 @@ but not toward the response times.
 
 .. autopydantic_model:: tatc_app.analysis.schemas.EventResponseOptions
 
-.. autopydantic_model:: tatc_app.analysis.summary.EventResponseSummary
+.. autopydantic_model:: tatc_app.analysis.metrics.EventResponseSummary
 
 A coverage, coincidence, sounding, latency, tasking, or matchup analysis may also
 measure the value of each member of the design (``member_value`` of its request): the
@@ -102,11 +102,11 @@ To value a candidate for a design, add it: its value is what the design gains.
 
 .. autopydantic_model:: tatc_app.analysis.schemas.MemberValueOptions
 
-.. autopydantic_model:: tatc_app.analysis.summary.MemberValueSummary
+.. autopydantic_model:: tatc_app.analysis.metrics.MemberValueSummary
 
-.. autopydantic_model:: tatc_app.analysis.summary.MemberValue
+.. autopydantic_model:: tatc_app.analysis.metrics.MemberValue
 
-.. autopydantic_model:: tatc_app.analysis.summary.ValueMetrics
+.. autopydantic_model:: tatc_app.analysis.metrics.ValueMetrics
 
 Soundings
 ^^^^^^^^^
@@ -330,19 +330,19 @@ nor with downlinks at the ``next`` contact.
 
 .. autopydantic_model:: tatc_app.latency.schemas.LatencyAnalysisResult
 
-.. autopydantic_model:: tatc_app.analysis.summary.LatencySummary
+.. autopydantic_model:: tatc_app.latency.summary.LatencySummary
 
-.. autopydantic_model:: tatc_app.analysis.summary.StationContacts
+.. autopydantic_model:: tatc_app.latency.summary.StationContacts
 
-.. autopydantic_model:: tatc_app.analysis.summary.DeliveryRoutes
+.. autopydantic_model:: tatc_app.latency.summary.DeliveryRoutes
 
-.. autopydantic_model:: tatc_app.analysis.summary.DataFlowSummary
+.. autopydantic_model:: tatc_app.latency.summary.DataFlowSummary
 
-.. autopydantic_model:: tatc_app.analysis.summary.SatelliteDataFlow
+.. autopydantic_model:: tatc_app.latency.summary.SatelliteDataFlow
 
-.. autopydantic_model:: tatc_app.analysis.summary.ReceiverDataFlow
+.. autopydantic_model:: tatc_app.latency.summary.ReceiverDataFlow
 
-.. autopydantic_model:: tatc_app.analysis.summary.VolumeCurve
+.. autopydantic_model:: tatc_app.latency.summary.VolumeCurve
 
 Point Access (Overflight)
 ^^^^^^^^^^^^^^^^^^^^^^^^^

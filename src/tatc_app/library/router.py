@@ -13,12 +13,13 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import ValidationError
 
 from .. import limits
-from ..analysis.summary import CoverageSummary, LatencySummary
+from ..analysis.metrics import CoverageSummary
 from ..auth import User, current_user
 from ..celery.utils import get_task_result
 from ..coincidence.schemas import CoincidenceAnalysisRequest
 from ..coverage.schemas import CoverageAnalysisRequest
 from ..latency.schemas import LatencyAnalysisRequest
+from ..latency.summary import LatencySummary
 from ..matchups.schemas import MatchupAnalysisRequest, MatchupSummary
 from ..overflight.schemas import OverflightAnalysisRequest
 from ..soundings.schemas import SoundingAnalysisRequest, SoundingSummary

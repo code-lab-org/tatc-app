@@ -10,8 +10,9 @@ from typing import Any, Dict, Optional, Tuple
 
 from pydantic import AwareDatetime, BaseModel
 
+from .metrics import Weighting
 from .schemas import AnalysisRequest, EventResponseOptions, PointsCellsAnalysisRequest
-from .summary import Weighting, get_weighting
+from .summary import get_weighting
 from .value import ValueSettings
 
 

@@ -12,12 +12,12 @@ from typing import ClassVar, Dict, List, Optional
 from geojson_pydantic import FeatureCollection
 from pydantic import AwareDatetime, BaseModel, Field, field_validator, model_validator
 
+from ..analysis.metrics import CoverageSummary
 from ..analysis.schemas import (
     AnimatedResult,
     EventResponseOptions,
     PointsCellsAnalysisRequest,
 )
-from ..analysis.summary import CoverageSummary
 from ..analysis.timeline import Timeline
 from ..coverage.schemas import SufficiencyOptions
 from ..satellites import is_sounder

@@ -21,16 +21,10 @@ import pandas as pd
 from pydantic import BaseModel
 from tatc.analysis import reduce_observations
 
+from .metrics import MemberValue, MemberValueSummary, ValueMetrics, Weighting
 from .response import DEADLINE_COLUMN, compute_observation_response
 from .schemas import EventResponseOptions, ValuedMember
-from .summary import (
-    MemberValue,
-    MemberValueSummary,
-    ValueMetrics,
-    Weighting,
-    point_weights,
-    seconds,
-)
+from .summary import point_weights, seconds
 
 # the weighted sum of the values of points, and the sum of the weights of those
 # with a value, of each metric

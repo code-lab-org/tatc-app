@@ -26,15 +26,10 @@ from tatc.analysis import (
 )
 from tatc.schemas import Agility, GroundStation, Satellite
 
+from ..analysis.metrics import MemberKind, MemberValueSummary, ValueMetrics
 from ..analysis.schemas import ValuedMember
 from ..analysis.settings import AnalysisSettings
-from ..analysis.summary import (
-    MemberKind,
-    MemberValueSummary,
-    ValueMetrics,
-    seconds,
-    summarize_values,
-)
+from ..analysis.summary import seconds, summarize_values
 from ..analysis.tasks import combine_animation, deserialize_members, tag, untag
 from ..analysis.timeline import build_timeline
 from ..analysis.value import build_member_value

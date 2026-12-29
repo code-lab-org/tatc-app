@@ -12,21 +12,20 @@ from tatc.schemas import (
     WalkerConstellation,
 )
 
+from tatc_app.analysis.metrics import Weighting
 from tatc_app.analysis.summary import (
     HISTOGRAM_BINS,
-    Weighting,
     coverage_curve,
     get_weighting,
     point_weights,
     summarize_coverage,
-    summarize_latency,
-    summarize_stations,
     summarize_values,
     weighted_quantile,
 )
 from tatc_app.coverage.schemas import CoverageAnalysisRequest, CoverageAnalysisResult
 from tatc_app.generation.schemas import CellGenerator, PointGenerator
 from tatc_app.latency.schemas import LatencyAnalysisRequest, LatencyAnalysisResult
+from tatc_app.latency.summary import summarize_latency, summarize_stations
 
 from .base import TLE, TatcTestCase
 

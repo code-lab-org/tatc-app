@@ -10,13 +10,13 @@ from typing import Dict, List, Optional
 from geojson_pydantic import FeatureCollection
 from pydantic import Field, field_validator, model_validator
 
+from ..analysis.metrics import CoverageSummary
 from ..analysis.sample_sizes import is_sized
 from ..analysis.schemas import (
     AnimatedResult,
     EventResponseOptions,
     PointsCellsAnalysisRequest,
 )
-from ..analysis.summary import CoverageSummary
 from ..analysis.timeline import Timeline
 from ..satellites import is_sounder
 from ..utils.schemas import CamelModel
